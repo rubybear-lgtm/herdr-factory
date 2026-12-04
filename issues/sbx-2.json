@@ -1,0 +1,1 @@
+{"id":"SBX-2","title":"list shows an empty extra line","body":"After adding one note, list prints a blank numbered line (2.) after it. list should print only real notes. An empty notes file should print nothing."}

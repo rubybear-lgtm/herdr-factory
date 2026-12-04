@@ -1,0 +1,61 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { must } from "./sh.ts";
+import type { AgentTask } from "./types.ts";
+
+// Ruben allowed unattended agents here only. Adding a repo needs a new OK.
+const UNATTENDED = new Set(["rubybear-lgtm/factory-sandbox"]);
+
+export async function assertAllowed(repo: string) {
+  for (const flag of [[], ["--push"]]) {
+    const url = await must(["git", "remote", "get-url", ...flag, "origin"], repo);
+    const name = /^(?:https:\/\/github\.com\/|git@github\.com:)([\w.-]+\/[\w.-]+?)(?:\.git)?$/.exec(url)?.[1];
+    if (!name || !UNATTENDED.has(name)) throw new Error(`unattended agents are not allowed in ${url}`);
+  }
+}
+
+export const AGENTS = ["claude", "codex", "agy", "omp"] as const;
+export type AgentName = typeof AGENTS[number];
+export const DEFAULT_BUILDER: AgentName = "claude";
+
+export function parseAgent(name: string): AgentName {
+  const found = AGENTS.find(a => a === name);
+  if (!found) throw new Error(`unknown agent ${name}. Choose ${AGENTS.join(", ")}`);
+  return found;
+}
+
+export const VERIFIERS = ["claude", "agy"] as const;
+
+// The checker must not be the agent that wrote the code.
+export function verifierFor(builder: AgentName, wanted?: string): AgentName {
+  if (wanted === undefined) return builder === "claude" ? "agy" : "claude";
+  const found = VERIFIERS.find(v => v === wanted);
+  if (!found) throw new Error(`the validator must be ${VERIFIERS.join(" or ")}`);
+  if (found === builder) throw new Error(`${builder} can't check its own work`);
+  return found;
+}
+
+export const MANAGERS = ["claude", "agy"] as const;
+export function parseManager(name: string): string {
+  if (!MANAGERS.some(m => m === name)) throw new Error(`the manager must be ${MANAGERS.join(" or ")}`);
+  return name;
+}
+
+// The builders a manager may pick from.
+export const choices = (verifier?: string): AgentName[] => AGENTS.filter(a => a !== verifier);
+
+export function command(task: AgentTask): string[] {
+  const out = task.out;
+  const agent = task.role === "manager" ? parseAgent(parseManager(task.agent ?? ""))
+    : task.role === "builder" ? parseAgent(task.agent ?? DEFAULT_BUILDER)
+    : verifierFor(parseAgent(task.agent ?? DEFAULT_BUILDER), task.verifier);
+  switch (agent) {
+    case "claude": return ["claude", "--permission-mode", "bypassPermissions", "--strict-mcp-config",
+      "--plugin-dir", join(homedir(), "Documents/dev/artfct-pstack"),
+      "--disallowedTools", "Bash(git push:*),Bash(gh:*),Agent,WebFetch,WebSearch", "--", task.prompt];
+    // Codex may not write to .git, so the factory commits for it.
+    case "codex": return ["codex", "-a", "never", "-s", "workspace-write", "--add-dir", out, "--", task.prompt];
+    case "agy": return ["agy", "--dangerously-skip-permissions", "--settings", JSON.stringify({ trustedWorkspaces: [task.cwd] }), "--add-dir", out, "--prompt-interactive", task.prompt];
+    case "omp": return ["omp", "--approval-mode", "yolo", "--no-tools", "--tools", "read,bash,edit,write,grep,glob", "--add-dir", out, task.prompt];
+  }
+}

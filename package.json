@@ -1,0 +1,3 @@
+{ "name": "herdr-factory", "private": true, "type": "module",
+  "scripts": { "test": "bun test", "types": "tsc --noEmit", "factory": "bun src/cli.ts" },
+  "devDependencies": { "@types/bun": "latest", "typescript": "^5" } }
