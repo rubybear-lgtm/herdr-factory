@@ -39,6 +39,18 @@ Agents also don't need GitHub. The script already pushes, opens PRs, and merges.
 
 Herdr still shows each agent, and "View agent" still works, because Herdr starts the program.
 
+## Close the home folder first
+
+A new Mac user joins the `staff` group by default. Ruben's home folder lets `staff` look inside. These folders can be read by other users today:
+
+- `~/.claude`: past Claude sessions, which can hold code and pasted secrets
+- `~/.codex` and `~/.omp`: past sessions and settings
+- `~/AGENTS.md` and `~/AndroidStudioProjects`
+
+The main login files are private already: `~/.claude/.credentials.json`, `~/.codex/auth.json`, and `~/.config/gh/hosts.yml`.
+
+**Fix:** run `chmod 700 ~`, so no other user can enter Ruben's home folder at all. Build step 1 does this before creating `factory-agent`. The checks below test it.
+
 ## What this does not stop
 
 - **Internet access.** Agents still reach the internet, because the AI models need it. A tricked agent could send the sandbox code somewhere. Repo secrets are safer, because clones leave out ignored files.
@@ -49,7 +61,7 @@ A later step could limit internet access to the AI services only.
 
 ## Build steps
 
-1. **Ruben (needs his password):** create the `factory-agent` user, install the `sudo` rule and `factory-run`, and sign in the four AI tools in that account.
+1. **Ruben (needs his password):** close the home folder with `chmod 700 ~`, create the `factory-agent` user, install the `sudo` rule and `factory-run`, and sign in the four AI tools in that account.
 2. **Code:** switch from worktrees to per-job clones, start agents through `factory-run`, and give results folders shared access.
 3. **Keep the old way off:** remove the `--dangerously-*` and `yolo` flags from Ruben's account. Agents can then run unattended only as `factory-agent`.
 
@@ -57,6 +69,7 @@ A later step could limit internet access to the AI services only.
 
 An agent in the new account must fail at each of these:
 
+- listing `~ruby`, and reading `~ruby/.claude` session files,
 - reading `~ruby/.ssh/id_ed25519` and `~ruby/Documents/dev/artfct/.env`
 - running `gh auth status` and `git push`
 - writing to Ruben's repo or its `.git` folder
@@ -65,6 +78,8 @@ An agent in the new account must fail at each of these:
 The sandbox jobs and the hidden-bug test must still pass for all four builders.
 
 ## Decisions for Ruben
+
+- Close the home folder to other users with `chmod 700 ~`.
 
 - Create a second Mac user on this computer.
 - Sign in the AI tools a second time in that account. They may count as extra sessions on each subscription.
