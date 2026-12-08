@@ -1,0 +1,1 @@
+{"id":"SBX-60","title":"Add a first command","body":"Add `first`. It prints the oldest real note, numbered 1 like `list` shows it. Print nothing and exit 0 when there are no notes or no file. Ignore blank lines. Add tests."}

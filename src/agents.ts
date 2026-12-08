@@ -52,8 +52,16 @@ export const choices = (verifier?: string): AgentName[] => READY.filter(a => a !
 // Where pstack lives for the agent user, who can't read Ruben's home folder.
 export const AGENT_PSTACK = "/usr/local/lib/factory-agent/pstack";
 
+// Claude asks to trust each new git folder, and every try is a new one. Trust it first, then start Claude.
+const TRUST = `const f=require("fs"),p=process.env.HOME+"/.claude.json",t=p+"."+process.pid;
+const c=f.existsSync(p)?JSON.parse(f.readFileSync(p,"utf8")):{};c.projects??={};
+c.projects[process.cwd()]={...c.projects[process.cwd()],hasTrustDialogAccepted:true};
+f.writeFileSync(t,JSON.stringify(c,null,2));f.renameSync(t,p);`;
+const trusted = (argv: string[]) => ["sh", "-c", 'bun -e "$0" && exec "$@"', TRUST, ...argv];
+
 export function command(task: AgentTask, jail: Jail = agentJail): string[] {
-  return jail.wrap(task.cwd, agentArgv(task, jail === agentJail ? AGENT_PSTACK : join(homedir(), "Documents/dev/artfct-pstack")));
+  const argv = agentArgv(task, jail === agentJail ? AGENT_PSTACK : join(homedir(), "Documents/dev/artfct-pstack"));
+  return jail.wrap(task.cwd, jail === agentJail && argv[0] === "claude" ? trusted(argv) : argv);
 }
 
 function agentArgv(task: AgentTask, pstack: string): string[] {

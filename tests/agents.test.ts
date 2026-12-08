@@ -23,6 +23,7 @@ test("issue text can't change the output folder", () => {
 test("agents start as the agent user, in their folder", () => {
   expect(command(task("builder", "claude")).slice(0, 6)).toEqual(["sudo", "-n", "-u", "factory-agent", "/usr/local/libexec/factory-run", "/w"]);
   expect(command(task("builder", "claude"))).toContain("/usr/local/lib/factory-agent/pstack");
+  expect(command(task("builder", "claude")).slice(6, 9)).toEqual(["sh", "-c", 'bun -e "$0" && exec "$@"']);
 });
 import { jrun, LOCAL_ROOT as L } from "../src/jail.ts";
 test("nothing runs outside the agent folder", async () => {
