@@ -30,3 +30,14 @@ test("nothing runs outside the agent folder", async () => {
   await expect(jrun(L("/tmp/agent-root"), "/tmp/elsewhere", ["true"])).rejects.toThrow(/outside the agent folder/);
   await expect(jrun(L("/tmp/agent-root"), "/tmp/agent-root-2", ["true"])).rejects.toThrow(/outside the agent folder/);
 });
+import { chooseJail, dockerJail, DOCKER_RUN } from "../src/jail.ts";
+test("agents start in the container by default, in their folder", () => {
+  expect(chooseJail(undefined)).toBe(process.env.FACTORY_JAIL === "user" ? agentJail : dockerJail);
+  expect(chooseJail("docker")).toBe(dockerJail);
+  expect(chooseJail("user")).toBe(agentJail);
+  expect(() => chooseJail("none")).toThrow(/docker or user/);
+  const argv = command(task("builder", "claude"), dockerJail);
+  expect(argv.slice(0, 2)).toEqual([DOCKER_RUN, "/w"]);
+  expect(argv).toContain("/opt/pstack");
+  expect(argv.slice(2, 5)).toEqual(["sh", "-c", 'bun -e "$0" && exec "$@"']);
+});

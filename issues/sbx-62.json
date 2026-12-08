@@ -1,0 +1,1 @@
+{"id":"SBX-62","title":"Reject extra arguments","body":"`list`, `count`, `first` and `last` take no arguments, but silently ignore extra ones (`bun notes.ts first extra`). Make each of them print an error naming the command to stderr and exit 1 when given any extra argument. Commands that take arguments are unchanged. Add tests."}

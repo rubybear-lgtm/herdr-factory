@@ -2,12 +2,14 @@
 
 Turns an issue into a merged pull request. A builder agent writes the change, a different agent checks it, and the factory pushes, opens the PR and merges it once everything passes.
 
-Agents run as a separate Mac user, `factory-agent`. It can't read your files, use your logins, or reach GitHub. Only the factory script, running as you, talks to GitHub. See [docs/agent-isolation.md](docs/agent-isolation.md) for the design.
+Agents run in a **Docker container** that sees only the jobs folder and its own home volume. Your files, logins, keychain and GitHub don't exist in there. Only the factory script, running as you, talks to GitHub. See [docs/agent-isolation.md](docs/agent-isolation.md) for the design.
+
+The older setup, a separate Mac user called `factory-agent`, still works as a fallback: set `FACTORY_JAIL=user`. See [Fallback: the factory-agent Mac user](#fallback-the-factory-agent-mac-user).
 
 ## How a job runs
 
 1. **Build.** The builder works on a fresh copy of the code in `/Users/Shared/factory/jobs/<id>/try-<n>/build` and commits. It never touches your own repos.
-2. **Check.** The repo's checks run (for example `bun test`), as `factory-agent`.
+2. **Check.** The repo's checks run (for example `bun test`), in the container.
 3. **Verify.** A different agent reviews the work. It may ask for a second verifier.
 4. **Merge.** The factory pushes, opens a PR, waits for CI and merges.
 
@@ -17,81 +19,75 @@ Each stage has a time limit, `stage_minutes` in the repo's `factory.toml` (defau
 
 ## One-time setup
 
-### 1. Create the agent user
+### 1. Docker and the jobs folder
 
-Start from `/`, not your home folder:
+Install Docker Desktop and keep it running while the factory runs. Make the jobs folder, private to you:
 
 ```sh
-cd / && sudo bash ~/Documents/dev/herdr-factory/setup/install.sh
+mkdir -p /Users/Shared/factory/jobs && chmod 700 /Users/Shared/factory/jobs
 ```
 
-This closes your home folder to other users and creates the hidden user `factory-agent` with no admin rights. It also makes the shared jobs folder, copies the agent tools, and adds the one launcher you may run as `factory-agent` without a password.
+(If you ran `setup/install.sh` for the fallback, it already exists.)
 
-Check it worked. This needs no sudo:
+### 2. Build the agent container
 
 ```sh
-bash ~/Documents/dev/herdr-factory/setup/check-isolation.sh
+bash docker/build.sh
+```
+
+The image (`herdr-factory-agent`) is Debian with git, Bun, Claude Code, agy and pstack, installed with their official installers. Re-run it to update the tools. Each command runs as an unprivileged user, with no capabilities, through `docker/run.sh`, which refuses any folder outside the jobs folder.
+
+Agent logins and settings live in the Docker volume `factory-agent-home`, mounted as the container's home folder. Rebuilding the image keeps them.
+
+Check the isolation:
+
+```sh
+bash docker/check-isolation.sh
 ```
 
 All 14 checks should pass.
 
-### 2. Sign in the agents as factory-agent
+### 3. Sign in the agents
 
-`factory-agent` has its own sign-ins, made from your normal accounts, and it can't use yours. It has no keychain and no default browser, so:
+Run a command in the container with `docker/run.sh /Users/Shared/factory/jobs <command>`. There is no keychain and no browser in the container, so every login is saved as a file in the volume, and nothing can pop up on your screen.
 
-- Open sign-in links in Chrome yourself. Otherwise they open in Safari.
-- Paste sign-in codes into the terminal by hand.
-
-Every command below uses the launcher:
+**Claude's first-run settings** (once):
 
 ```sh
-sudo -n -u factory-agent /usr/local/libexec/factory-run /Users/Shared/factory/jobs <command>
+docker/run.sh /Users/Shared/factory/jobs bun -e 'const f=require("fs"),H=process.env.HOME;const c=f.existsSync(H+"/.claude.json")?JSON.parse(f.readFileSync(H+"/.claude.json","utf8")):{};c.hasCompletedOnboarding=true;f.writeFileSync(H+"/.claude.json",JSON.stringify(c));f.mkdirSync(H+"/.claude",{recursive:true});f.writeFileSync(H+"/.claude/settings.json",JSON.stringify({skipDangerousModePermissionPrompt:true}))'
 ```
 
-**Claude** (uses your subscription, not the API):
+**Claude** (uses your subscription, not the API): as yourself, run `claude setup-token`, sign in, and copy the `sk-ant-oat…` token. Save it at a hidden prompt (fish shell):
 
-1. As yourself, run `claude setup-token`. Sign in, then copy the `sk-ant-oat…` token it prints.
-2. Save it at a hidden prompt (fish shell):
-   ```fish
-   read -s -P "token: " t; echo $t | sudo -n -u factory-agent /usr/local/libexec/factory-run /Users/Shared/factory/jobs sh -c 'read t; umask 077; echo "export CLAUDE_CODE_OAUTH_TOKEN=$t" > ~/.factory-env'; set -e t
-   ```
-   The launcher loads `~/.factory-env` on every run. Put only `export` lines in it. Anything else in there runs before every command.
+```fish
+read -s -P "token: " t; echo $t | docker/run.sh /Users/Shared/factory/jobs sh -c 'read t; umask 077; echo "export CLAUDE_CODE_OAUTH_TOKEN=$t" > ~/.factory-env'; set -e t
+```
 
-**agy:** run `agy` through the launcher, choose **Google OAuth**, and open the link in Chrome. Then paste the code into the terminal.
+The container loads `~/.factory-env` before every command. Put only `export` lines in it.
 
-**Check both work:**
+**agy:** run `docker/run.sh /Users/Shared/factory/jobs agy` in a terminal, choose **Google OAuth**, open the link in Chrome, and paste the code into the terminal yourself. Its login is saved in `~/.gemini/antigravity-cli/`.
+
+**Check every agent answers with nobody at the keyboard:**
 
 ```sh
-sudo -n -u factory-agent /usr/local/libexec/factory-run /Users/Shared/factory/jobs claude -p "say hi"
-sudo -n -u factory-agent /usr/local/libexec/factory-run /Users/Shared/factory/jobs agy -p "say hi"
+bash setup/check-agents.sh
 ```
 
-Claude's first-run setup and unattended mode are already accepted in `factory-agent`'s config. The factory trusts each job folder itself before Claude starts.
-
-### 3. Signed-in agents, and onboarding a new one
+### 4. Signed-in agents, and onboarding a new one
 
 Only agents listed in `READY` in `src/agents.ts` can be chosen. Today that's `claude` and `agy`. `codex` and `omp` are refused with "not signed in as factory-agent".
 
-**The rule: an agent must log in without the macOS keychain.** `factory-agent` has no keychain on purpose. A keychain for a user who never signs in to the Mac locks, prompts and forgets its password. Agents run with nobody at the keyboard, so any keychain or sign-in box stalls a job. Every agent must read its login from one of these:
-
-- an environment variable, saved as an `export` line in `/Users/factory-agent/.factory-env` (like Claude's `CLAUDE_CODE_OAUTH_TOKEN`)
-- a file in `factory-agent`'s home (like agy's `~/.gemini/antigravity-cli/antigravity-oauth-token`)
-
-If an agent asks for a keychain, click **Cancel**. It's fine as long as the agent still saves its login to a file. The check below proves it.
+**The rule: an agent must keep its login in an environment variable (an `export` line in `~/.factory-env`) or in a file in the container's home.** In the container that's the only option anyway, so a Linux build of the agent is all you need.
 
 **To onboard an agent:**
 
-1. Copy its program into `/usr/local/lib/factory-agent/bin` (add it to `setup/install.sh` and re-run the installer).
-2. Sign it in as `factory-agent`. Prefer a token or API key saved in `.factory-env`. Otherwise use its terminal sign-in, open links in Chrome, and paste codes yourself.
+1. Add its official Linux installer to `docker/Dockerfile`, move its program to `/usr/local/bin` like the others, and run `bash docker/build.sh`.
+2. Sign it in inside the container, as above. Prefer a token or API key in `~/.factory-env`. Otherwise use its terminal sign-in, open links in Chrome, and paste codes yourself.
 3. Add a line for it to `ask()` in `setup/check-agents.sh`: one question it can answer with no terminal.
 4. Add it to `READY` in `src/agents.ts`, and add its command line to `agentArgv` if it's new.
-5. Run the check. All agents must pass:
-   ```sh
-   bash setup/check-agents.sh
-   ```
-   A hang fails. That's how a hidden sign-in or keychain box shows up.
+5. Run `bash setup/check-agents.sh`. All agents must pass. A hang fails.
 
-### 4. Allow the repo
+### 5. Allow the repo
 
 Unattended agents may only work in repos listed in `UNATTENDED` in `src/agents.ts`. Today that's only `rubybear-lgtm/factory-sandbox`. Adding a repo needs the owner's OK.
 
@@ -152,22 +148,36 @@ Run them as `bun src/cli.ts <command>`. Job state lives in `~/.local/state/herdr
 
 ## Troubleshooting
 
-- **A builder sits on a setup screen** (theme, trust, "Bypass Permissions"): `factory-agent`'s Claude config was reset. Open the terminal in Herdr and accept the screens yourself, or set the config up again.
-- **"factory-agent is not in the sudoers file"** on every command: `~/.factory-env` holds something other than `export` lines. Remove it with `sudo rm /Users/factory-agent/.factory-env`, then save the token again.
-- **"Couldn't save your login" / "a keychain cannot be found":** `factory-agent` has no keychain, on purpose. Click Cancel. If the agent then can't stay signed in, it needs a token or file login instead (see onboarding above). Run `setup/check-agents.sh` to confirm.
+- **"Cannot connect to the Docker daemon":** start Docker Desktop.
+- **A builder sits on a setup screen** (theme, trust, "Bypass Permissions"): Claude's first-run settings are missing from the volume. Run the first-run command in step 3 again.
+- **Fallback only: "factory-agent is not in the sudoers file"** on every command: `~/.factory-env` holds something other than `export` lines. Remove it with `sudo rm /Users/factory-agent/.factory-env`, then save the token again.
+- **Fallback only: "a keychain cannot be found":** `factory-agent` has no keychain, on purpose. Click Cancel. The container setup can't show this.
 - **"builder is stuck: Sign in required":** that agent isn't signed in as `factory-agent`.
 - **A job stays in building or checking but no agent is running:** it was abandoned. Mark it needs_human, or `retry` it.
 
 ## Development
 
 ```sh
-bun test          # 56 tests (4 are skipped)
+bun test          # 57 tests (4 are skipped)
 bun run types     # type check
 ```
 
 `live/planted.ts` runs a real job whose builder plants a bug the tests miss. The real verifier must block it.
 
+## Fallback: the factory-agent Mac user
+
+Set `FACTORY_JAIL=user` to run agents as a hidden Mac user instead of in Docker.
+
+1. Create it, starting from `/`: `cd / && sudo bash ~/Documents/dev/herdr-factory/setup/install.sh`. It closes your home folder to other users, creates `factory-agent` with no admin rights, copies the agent tools, and adds the one launcher you may run as it without a password.
+2. Check it: `bash setup/check-isolation.sh` (14 checks).
+3. Sign in the agents with the launcher, `sudo -n -u factory-agent /usr/local/libexec/factory-run /Users/Shared/factory/jobs <command>`, the same way as in step 3. `factory-agent` has no keychain and no default browser: open links in Chrome and click Cancel on keychain boxes.
+4. Check: `FACTORY_JAIL=user bash setup/check-agents.sh`.
+
 ## Removing it
+
+The container: `docker rmi herdr-factory-agent && docker volume rm factory-agent-home`.
+
+The fallback Mac user:
 
 ```sh
 cd / && sudo bash ~/Documents/dev/herdr-factory/setup/uninstall.sh

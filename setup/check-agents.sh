@@ -1,9 +1,14 @@
 #!/bin/bash
-# Proves each signed-in agent (READY in src/agents.ts) answers as factory-agent with nobody at the keyboard.
+# Proves each signed-in agent (READY in src/agents.ts) answers in the jail with nobody at the keyboard.
+# FACTORY_JAIL=docker (default) uses the container; FACTORY_JAIL=user uses the factory-agent Mac user.
 # A hang fails: that is how a sign-in or keychain box shows up. Run as Ruben, no sudo.
 set -uo pipefail
 cd "$(dirname "$0")/.."
-RUN=(sudo -n -u factory-agent /usr/local/libexec/factory-run /Users/Shared/factory/jobs)
+case ${FACTORY_JAIL:-docker} in
+  docker) RUN=(docker/run.sh /Users/Shared/factory/jobs) ;;
+  user)   RUN=(sudo -n -u factory-agent /usr/local/libexec/factory-run /Users/Shared/factory/jobs) ;;
+  *)      echo "FACTORY_JAIL must be docker or user"; exit 2 ;;
+esac
 LIMIT=${LIMIT:-90}
 ready=$(bun -e 'import { READY } from "./src/agents.ts"; console.log(READY.join(" "))')
 
@@ -26,7 +31,7 @@ for a in $ready; do
   out=$(perl -e 'alarm shift; exec @ARGV' "$LIMIT" "${RUN[@]}" sh -c "$cmd" </dev/null 2>&1); code=$?
   if [ $((SECONDS - start)) -ge "$LIMIT" ]; then echo "FAIL: $a hung for ${LIMIT}s (a sign-in or keychain box?)"; fail=$((fail + 1))
   elif [ $code -ne 0 ]; then echo "FAIL: $a exited $code: $(echo "$out" | tail -1)"; fail=$((fail + 1))
-  elif echo "$out" | grep -qi ok; then echo "ok:   $a answers as factory-agent"; pass=$((pass + 1))
+  elif echo "$out" | grep -qi ok; then echo "ok:   $a answers in the ${FACTORY_JAIL:-docker} jail"; pass=$((pass + 1))
   else echo "FAIL: $a answered something else: $(echo "$out" | tail -1)"; fail=$((fail + 1)); fi
 done
 echo; echo "$pass passed, $fail failed"

@@ -10,6 +10,8 @@ export const rgit = (cwd: string, ...args: string[]) => must([...SAFE_GIT, ...ar
 export interface Jail {
   root: string;                                   // all agent files live under here
   wrap(cwd: string, argv: string[]): string[];   // the argv that runs argv in cwd as the agent user
+  pstack?: string;                                // where agents find pstack, if not in Ruben's folder
+  trustClaude?: boolean;                          // mark each job folder trusted before Claude starts
 }
 
 export const LOCAL_ROOT = (root: string): Jail => ({ root, wrap: (_cwd, argv) => argv });
@@ -17,7 +19,21 @@ export const LOCAL_ROOT = (root: string): Jail => ({ root, wrap: (_cwd, argv) =>
 export const AGENT_USER = "factory-agent";
 export const FACTORY_RUN = "/usr/local/libexec/factory-run";
 export const AGENT_ROOT = "/Users/Shared/factory/jobs";
-export const agentJail: Jail = { root: AGENT_ROOT, wrap: (cwd, argv) => ["sudo", "-n", "-u", AGENT_USER, FACTORY_RUN, cwd, ...argv] };
+export const agentJail: Jail = { root: AGENT_ROOT, pstack: "/usr/local/lib/factory-agent/pstack", trustClaude: true,
+  wrap: (cwd, argv) => ["sudo", "-n", "-u", AGENT_USER, FACTORY_RUN, cwd, ...argv] };
+
+// The default: agents run in a Linux container that sees only the jobs folder and its own home volume.
+// No macOS keychain or screen exists in there, so no sign-in box can stall a job.
+export const DOCKER_RUN = resolve(import.meta.dir, "../docker/run.sh");
+export const dockerJail: Jail = { root: AGENT_ROOT, pstack: "/opt/pstack", trustClaude: true,
+  wrap: (cwd, argv) => [DOCKER_RUN, cwd, ...argv] };
+
+// FACTORY_JAIL=user picks the factory-agent Mac user instead.
+export const chooseJail = (name = process.env.FACTORY_JAIL ?? "docker"): Jail => {
+  if (name === "docker") return dockerJail;
+  if (name === "user") return agentJail;
+  throw new Error(`FACTORY_JAIL must be docker or user, not ${name}`);
+};
 
 function inside(jail: Jail, path: string) {
   const full = resolve(path);

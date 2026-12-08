@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { type AgentName, assertAllowed, command, DEFAULT_BUILDER, parseAgent, parseManager, verifierFor, VERIFIERS } from "./agents.ts";
-import { agentJail, FACTORY_RUN } from "./jail.ts";
+import { agentJail, chooseJail, DOCKER_RUN, FACTORY_RUN } from "./jail.ts";
 import { loadConfig } from "./config.ts";
 import { GitHub } from "./github.ts";
 import { Herdr } from "./herdr.ts";
@@ -16,11 +16,13 @@ mkdirSync(home, { recursive: true });
 const stop = join(home, "STOP");
 const [cmd, ...args] = process.argv.slice(2);
 
-// Unattended agents run only as the agent user. Run setup/install.sh first.
+// Unattended agents run only in the jail: a Docker container (default) or the factory-agent Mac user.
+const jail = chooseJail();
 const open = () => {
-  if (!existsSync(FACTORY_RUN)) throw new Error("the agent user is not set up. Run: sudo bash setup/install.sh");
+  if (jail === agentJail && !existsSync(FACTORY_RUN)) throw new Error("the agent user is not set up. Run: sudo bash setup/install.sh");
+  if (jail !== agentJail && !existsSync(DOCKER_RUN)) throw new Error("docker/run.sh is missing");
   const store = new Store(join(home, "factory.db"));
-  return { store, factory: new Factory({ store, home, jail: agentJail, agents: new Herdr(t => command(t)), forge: new GitHub(), stopped: () => existsSync(stop), pollMs: 5000, graceMs: 60_000,
+  return { store, factory: new Factory({ store, home, jail, agents: new Herdr(t => command(t, jail)), forge: new GitHub(), stopped: () => existsSync(stop), pollMs: 5000, graceMs: 60_000,
     notify: (title, body) => { console.log(`! ${title}: ${body}`); } }) };
 };
 const go = async (id: string, f: Factory, store: Store) => {
@@ -90,7 +92,7 @@ switch (cmd) {
     if (existsSync(stop)) throw new Error("the factory is stopped");
     await assertAllowed(resolve(repo));
     await loadConfig(resolve(repo), base);
-    for (const a of [builder, verifier, manager]) if (a && a !== "auto" && !Bun.which(a)) throw new Error(`${a} is not installed`);
+    if (jail === agentJail) for (const a of [builder, verifier, manager]) if (a && a !== "auto" && !Bun.which(a)) throw new Error(`${a} is not installed`);
     const { store, factory } = open();
     if (store.get(i.id)) throw new Error(`${i.id} is already in the factory. Open the Factory panel.`);
     await launch(factory.create(i, resolve(repo), base, builder, verifier, manager));
