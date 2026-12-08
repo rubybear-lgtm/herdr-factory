@@ -1,6 +1,6 @@
 # Keeping agents away from your logins and files
 
-Status: built 2026-12-07. Written 2026-12-03. Setup steps are in the README.
+Status: **superseded.** The design moved to Docker: agents run in a container that sees only their own job's folder (see `docker/run.sh` and the README). The `factory-agent` Mac user described below was removed on 2026-12-07, and the code, scripts and fallback for it are gone. The text below is the original design, kept for history.
 
 ## The problem
 

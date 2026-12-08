@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { assertAllowed, command } from "../src/agents.ts";
 import { GitHub } from "../src/github.ts";
 import { Herdr } from "../src/herdr.ts";
-import { chooseJail } from "../src/jail.ts";
+import { dockerJail } from "../src/jail.ts";
 import { Factory } from "../src/pipeline.ts";
 import { Store } from "../src/store.ts";
 import { plantedBuilderCommand } from "./planted-command.ts";
@@ -12,7 +12,7 @@ const [repo, home, id = "SBX-3", builder = "claude", checker = "agy"] = process.
 if (!repo || !home) throw new Error("usage: planted.ts <repo> <home>");
 await assertAllowed(repo);
 mkdirSync(home, { recursive: true });
-const jail = chooseJail();
+const jail = dockerJail;
 const store = new Store(`${home}/factory.db`);
 let stop = false;
 const agents = new Herdr(task => task.role === "verifier" ? command(task, jail)

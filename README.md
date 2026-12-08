@@ -4,8 +4,6 @@ Turns an issue into a merged pull request. A builder agent writes the change, a 
 
 Agents run in a **Docker container** that sees only its own job's folder (the top folder under the jobs folder) and its own home volume. Your files, logins, keychain and GitHub don't exist in there. Only the factory script, running as you, talks to GitHub. See [docs/agent-isolation.md](docs/agent-isolation.md) for the design.
 
-The older setup, a separate Mac user called `factory-agent`, still works as a fallback: set `FACTORY_JAIL=user`. See [Fallback: the factory-agent Mac user](#fallback-the-factory-agent-mac-user).
-
 ## How a job runs
 
 1. **Build.** The builder works on a fresh copy of the code in `/Users/Shared/factory/jobs/<id>/try-<n>/build` and commits. It never touches your own repos.
@@ -26,8 +24,6 @@ Install Docker Desktop and keep it running while the factory runs. Make the jobs
 ```sh
 mkdir -p /Users/Shared/factory/jobs && chmod 700 /Users/Shared/factory/jobs
 ```
-
-(If you ran `setup/install.sh` for the fallback, it already exists.)
 
 ### 2. Build the agent container
 
@@ -70,12 +66,12 @@ The container loads `~/.factory-env` before every command. Put only `export` lin
 **Check every agent answers with nobody at the keyboard:**
 
 ```sh
-bash setup/check-agents.sh
+bash docker/check-agents.sh
 ```
 
 ### 4. Signed-in agents, and onboarding a new one
 
-Only agents listed in `READY` in `src/agents.ts` can be chosen. Today that's `claude` and `agy`. `codex` and `omp` are refused with "not signed in as factory-agent".
+Only agents listed in `READY` in `src/agents.ts` can be chosen. Today that's `claude` and `agy`. `codex` and `omp` are refused with "not signed in in the container".
 
 **The rule: an agent must keep its login in an environment variable (an `export` line in `~/.factory-env`) or in a file in the container's home.** In the container that's the only option anyway, so a Linux build of the agent is all you need.
 
@@ -83,9 +79,9 @@ Only agents listed in `READY` in `src/agents.ts` can be chosen. Today that's `cl
 
 1. Add its official Linux installer to `docker/Dockerfile`, move its program to `/usr/local/bin` like the others, and run `bash docker/build.sh`.
 2. Sign it in inside the container, as above. Prefer a token or API key in `~/.factory-env`. Otherwise use its terminal sign-in, open links in Chrome, and paste codes yourself.
-3. Add a line for it to `ask()` in `setup/check-agents.sh`: one question it can answer with no terminal.
+3. Add a line for it to `ask()` in `docker/check-agents.sh`: one question it can answer with no terminal.
 4. Add it to `READY` in `src/agents.ts`, and add its command line to `agentArgv` if it's new.
-5. Run `bash setup/check-agents.sh`. All agents must pass. A hang fails.
+5. Run `bash docker/check-agents.sh`. All agents must pass. A hang fails.
 
 ### 5. Allow the repo
 
@@ -150,37 +146,20 @@ Run them as `bun src/cli.ts <command>`. Job state lives in `~/.local/state/herdr
 
 - **"Cannot connect to the Docker daemon":** start Docker Desktop.
 - **A builder sits on a setup screen** (theme, trust, "Bypass Permissions"): Claude's first-run settings are missing from the volume. Run the first-run command in step 3 again.
-- **Fallback only: "factory-agent is not in the sudoers file"** on every command: `~/.factory-env` holds something other than `export` lines. Remove it with `sudo rm /Users/factory-agent/.factory-env`, then save the token again.
-- **Fallback only: "a keychain cannot be found":** `factory-agent` has no keychain, on purpose. Click Cancel. The container setup can't show this.
-- **"builder is stuck: Sign in required":** that agent isn't signed in as `factory-agent`.
+- **"builder is stuck: Sign in required":** that agent isn't signed in inside the container.
 - **A job stays in building or checking but no agent is running:** it was abandoned. Mark it needs_human, or `retry` it.
 
 ## Development
 
 ```sh
-bun test          # 57 tests (4 are skipped)
+bun test          # 61 tests (4 are skipped)
 bun run types     # type check
 ```
 
 `live/planted.ts` runs a real job whose builder plants a bug the tests miss. The real verifier must block it.
 
-## Fallback: the factory-agent Mac user
-
-Set `FACTORY_JAIL=user` to run agents as a hidden Mac user instead of in Docker.
-
-1. Create it, starting from `/`: `cd / && sudo bash ~/Documents/dev/herdr-factory/setup/install.sh`. It closes your home folder to other users, creates `factory-agent` with no admin rights, copies the agent tools, and adds the one launcher you may run as it without a password.
-2. Check it: `bash setup/check-isolation.sh` (14 checks).
-3. Sign in the agents with the launcher, `sudo -n -u factory-agent /usr/local/libexec/factory-run /Users/Shared/factory/jobs <command>`, the same way as in step 3. `factory-agent` has no keychain and no default browser: open links in Chrome and click Cancel on keychain boxes.
-4. Check: `FACTORY_JAIL=user bash setup/check-agents.sh`.
-
 ## Removing it
 
 The container: `docker rmi herdr-factory-agent && docker volume rm factory-agent-home`.
 
-The fallback Mac user:
-
-```sh
-cd / && sudo bash ~/Documents/dev/herdr-factory/setup/uninstall.sh
-```
-
-This deletes `factory-agent`, its sudoers rule, the launcher and the copied tools. It keeps `/Users/Shared/factory` and `/Users/Shared/factory/jobs` with their contents, because the Docker setup uses them. Before it deletes the user, it removes `factory-agent`'s ACL entries from the jobs folder and below, then hands the jobs folder to you (the `sudo` user) and keeps it `chmod 700`. It refuses to run without `$SUDO_USER`. Running it twice is safe. Your home folder stays closed to other users.
+An older install may still have the `factory-agent` Mac user. Remove it by hand: `sudo sysadminctl -deleteUser factory-agent`, `sudo rm -f /etc/sudoers.d/factory-agent /usr/local/libexec/factory-run` and `sudo rm -rf /usr/local/lib/factory-agent`.

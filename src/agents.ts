@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { agentJail, type Jail } from "./jail.ts";
+import { dockerJail, type Jail } from "./jail.ts";
 import { must } from "./sh.ts";
 import type { AgentTask } from "./types.ts";
 
@@ -19,13 +19,13 @@ export const AGENTS = ["claude", "codex", "agy", "omp"] as const;
 export type AgentName = typeof AGENTS[number];
 export const DEFAULT_BUILDER: AgentName = "claude";
 
-// Agents signed in as factory-agent. Sign one in before adding it here.
+// Agents signed in inside the container. Sign one in before adding it here.
 export const READY: readonly AgentName[] = ["claude", "agy"];
 
 export function parseAgent(name: string): AgentName {
   const found = AGENTS.find(a => a === name);
   if (!found) throw new Error(`unknown agent ${name}. Choose ${READY.join(", ")}`);
-  if (!READY.includes(found)) throw new Error(`${found} is not signed in as factory-agent. Choose ${READY.join(", ")}`);
+  if (!READY.includes(found)) throw new Error(`${found} is not signed in in the container. Choose ${READY.join(", ")}`);
   return found;
 }
 
@@ -57,7 +57,7 @@ c.projects[process.cwd()]={...c.projects[process.cwd()],hasTrustDialogAccepted:t
 f.writeFileSync(t,JSON.stringify(c,null,2));f.renameSync(t,p);`;
 const trusted = (argv: string[]) => ["sh", "-c", 'bun -e "$0" && exec "$@"', TRUST, ...argv];
 
-export function command(task: AgentTask, jail: Jail = agentJail): string[] {
+export function command(task: AgentTask, jail: Jail = dockerJail): string[] {
   const argv = agentArgv(task, jail.pstack ?? join(homedir(), "Documents/dev/artfct-pstack"));
   return jail.wrap(task.cwd, jail.trustClaude && argv[0] === "claude" ? trusted(argv) : argv);
 }
