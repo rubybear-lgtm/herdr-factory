@@ -135,7 +135,7 @@ Run them as `bun src/cli.ts <command>`. Job state lives in `~/.local/state/herdr
 
 - **A builder sits on a setup screen** (theme, trust, "Bypass Permissions"): `factory-agent`'s Claude config was reset. Open the terminal in Herdr and accept the screens yourself, or set the config up again.
 - **"factory-agent is not in the sudoers file"** on every command: `~/.factory-env` holds something other than `export` lines. Remove it with `sudo rm /Users/factory-agent/.factory-env`, then save the token again.
-- **"Couldn't save your login" / "a keychain cannot be found":** `factory-agent` has no keychain. Use the token method above.
+- **"Couldn't save your login" / "a keychain cannot be found":** `factory-agent` uses its own keychain, `~/Library/Keychains/factory.keychain-db`, with a random password in `~/.keychain-pass` (both in its home, which only it can open). The launcher unlocks it on every run. If it's missing, Claude still works with the token method above.
 - **"builder is stuck: Sign in required":** that agent isn't signed in as `factory-agent`.
 - **A job stays in building or checking but no agent is running:** it was abandoned. Mark it needs_human, or `retry` it.
 

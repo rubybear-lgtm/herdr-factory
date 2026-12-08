@@ -65,6 +65,9 @@ umask 007
 export HOME=/Users/factory-agent USER=factory-agent LOGNAME=factory-agent SHELL=/bin/zsh
 export PATH=/usr/local/lib/factory-agent/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
 export TERM=${TERM:-xterm-256color}
+# factory-agent's own keychain. A reboot locks it, so unlock it every run.
+KC=$HOME/Library/Keychains/factory.keychain-db
+[ -r "$HOME/.keychain-pass" ] && [ -e "$KC" ] && security unlock-keychain -p "$(<$HOME/.keychain-pass)" "$KC" 2>/dev/null || true
 [ -r "$HOME/.factory-env" ] && source "$HOME/.factory-env"
 exec "$@"
 RUNNER
