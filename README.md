@@ -68,9 +68,28 @@ sudo -n -u factory-agent /usr/local/libexec/factory-run /Users/Shared/factory/jo
 
 Claude's first-run setup and unattended mode are already accepted in `factory-agent`'s config. The factory trusts each job folder itself before Claude starts.
 
-### 3. Signed-in agents
+### 3. Signed-in agents, and onboarding a new one
 
-Only agents listed in `READY` in `src/agents.ts` can be chosen. Today that's `claude` and `agy`. `codex` and `omp` are refused with "not signed in as factory-agent". To add one, sign it in as above, then add it to `READY`.
+Only agents listed in `READY` in `src/agents.ts` can be chosen. Today that's `claude` and `agy`. `codex` and `omp` are refused with "not signed in as factory-agent".
+
+**The rule: an agent must log in without the macOS keychain.** `factory-agent` has no keychain on purpose. A keychain for a user who never signs in to the Mac locks, prompts and forgets its password. Agents run with nobody at the keyboard, so any keychain or sign-in box stalls a job. Every agent must read its login from one of these:
+
+- an environment variable, saved as an `export` line in `/Users/factory-agent/.factory-env` (like Claude's `CLAUDE_CODE_OAUTH_TOKEN`)
+- a file in `factory-agent`'s home (like agy's `~/.gemini/antigravity-cli/antigravity-oauth-token`)
+
+If an agent asks for a keychain, click **Cancel**. It's fine as long as the agent still saves its login to a file. The check below proves it.
+
+**To onboard an agent:**
+
+1. Copy its program into `/usr/local/lib/factory-agent/bin` (add it to `setup/install.sh` and re-run the installer).
+2. Sign it in as `factory-agent`. Prefer a token or API key saved in `.factory-env`. Otherwise use its terminal sign-in, open links in Chrome, and paste codes yourself.
+3. Add a line for it to `ask()` in `setup/check-agents.sh`: one question it can answer with no terminal.
+4. Add it to `READY` in `src/agents.ts`, and add its command line to `agentArgv` if it's new.
+5. Run the check. All agents must pass:
+   ```sh
+   bash setup/check-agents.sh
+   ```
+   A hang fails. That's how a hidden sign-in or keychain box shows up.
 
 ### 4. Allow the repo
 
@@ -135,7 +154,7 @@ Run them as `bun src/cli.ts <command>`. Job state lives in `~/.local/state/herdr
 
 - **A builder sits on a setup screen** (theme, trust, "Bypass Permissions"): `factory-agent`'s Claude config was reset. Open the terminal in Herdr and accept the screens yourself, or set the config up again.
 - **"factory-agent is not in the sudoers file"** on every command: `~/.factory-env` holds something other than `export` lines. Remove it with `sudo rm /Users/factory-agent/.factory-env`, then save the token again.
-- **"Couldn't save your login" / "a keychain cannot be found":** `factory-agent` uses its own keychain, `~/Library/Keychains/factory.keychain-db`, with a random password in `~/.keychain-pass` (both in its home, which only it can open). The launcher unlocks it on every run. If it's missing, Claude still works with the token method above.
+- **"Couldn't save your login" / "a keychain cannot be found":** `factory-agent` has no keychain, on purpose. Click Cancel. If the agent then can't stay signed in, it needs a token or file login instead (see onboarding above). Run `setup/check-agents.sh` to confirm.
 - **"builder is stuck: Sign in required":** that agent isn't signed in as `factory-agent`.
 - **A job stays in building or checking but no agent is running:** it was abandoned. Mark it needs_human, or `retry` it.
 
