@@ -137,10 +137,21 @@ Watch agents work in your Herdr window. Their terminals are named `f-<id>-b<try>
 | `continue <id>` | Resume a job that was interrupted |
 | `launch <id>` | Run a job in the background |
 | `doctor <repo> <base>` | Check tools, GitHub login and `factory.toml` |
+| `health --json` | Docker and image state now, plus the last saved agent and isolation checks, as JSON |
+| `check` | Run `docker/check-isolation.sh` and `docker/check-agents.sh`, save the results to `$FACTORY_HOME/health.json`, exit non-zero on any failure |
+| `repos --json` | Repos you can submit to (allowed, with a folder in `~/Documents/dev`), the next free job id for each, and the signed-in agents |
 | `stop` | Stop the factory. Nothing merges until `resume` |
 | `resume` | Undo `stop` |
 
 Run them as `bun src/cli.ts <command>`. Job state lives in `~/.local/state/herdr-factory/factory.db` (set `FACTORY_HOME` to move it).
+
+## Herdr panel
+
+The Factory panel in Herdr lists the jobs and has these controls (install it by copying `herdr-mod` to `~/.config/herdr-app/mods/factory`):
+
+- **Health strip** under the title: coloured dots for Docker running, image built (and when), each signed-in agent, and isolation (`16/16`, when last checked). **Run checks** runs `check`. It can't start twice at once.
+- **New job** opens a form: repo, job id (the next free one, editable), title, body, builder (`auto` or a signed-in agent) and checker. It calls `submit` and shows its errors. `auto` is managed by claude.
+- **Rebuild image** opens a Herdr terminal tab in the repo running `bash docker/build.sh`, so you see the build output.
 
 ## Troubleshooting
 
