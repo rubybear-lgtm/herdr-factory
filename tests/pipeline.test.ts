@@ -227,3 +227,17 @@ for (const p of ["manager-started", "manager-settled"]) test(`killed at ${p}: on
   const w = await world({ team: TEAM, crash: p });
   expect((await w.go()).stage).toBe("done"); expect(w.crashed).toBe(true); expect(w.manages).toBe(1); expect(w.merges.length).toBe(1);
 });
+
+test("retry gives the builder the last failed try's report", async () => {
+  const prompts: string[] = [];
+  const w = await world({ verify: async (t, n, f) => f.goodVerdict(t, n < 3 ? { result: "fail", report: "early" } : n === 3 ? { result: "fail", report: "exact bug on try 3" } : {}) });
+  w.o.build = async (t, n) => { prompts.push(t.prompt); await w.goodBuild(t); };
+  expect((await w.go()).stage).toBe("needs_human");
+  const d = w.deps(), f = new Factory(d);
+  await f.retry("T-1");
+  d.store.close();
+  expect((await w.go()).stage).toBe("done");
+  expect(prompts.length).toBe(4);
+  expect(prompts[3]).toContain("exact bug on try 3");
+  expect(prompts[3]).not.toContain("failed 3 tries");
+});
