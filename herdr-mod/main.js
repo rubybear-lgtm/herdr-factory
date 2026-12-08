@@ -1,5 +1,5 @@
-import { Input, InputState, View, div, svg } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { View, div, svg } from "gpui-kit";
+import { Input, InputState, v_flex, h_flex } from "gpui-base";
 import { checking, exec, home, notify, run, theme, window } from "herdr";
 
 const BUN = `${home()}/.bun/bin/bun`;
