@@ -8,16 +8,18 @@ import { plantedBuilderCommand } from "../live/planted-command.ts";
 const cwd = `${AGENT_ROOT}/sbx-3/build`, claim = `${AGENT_ROOT}/sbx-3/out/claim.json`;
 
 for (const [name, jail] of [["docker", dockerJail], ["user", agentJail]] as const) {
-  test(`the ${name} builder command stays in the jail and names no path outside the jobs folder`, () => {
+  test(`the ${name} builder command carries its source inline and names no file outside the jobs folder`, () => {
     const argv = plantedBuilderCommand(jail, cwd, claim);
-    expect(argv.slice(0, jail.wrap(cwd, []).length)).toEqual(jail.wrap(cwd, []));
-    const live = import.meta.dir.replace(/tests$/, "live");
-    for (const a of argv.slice(jail.wrap(cwd, []).length)) {
-      expect(a).not.toContain(live);
-      expect(a).not.toContain(import.meta.dir);
-    }
-    const paths = argv.slice(jail.wrap(cwd, []).length).filter(a => a.startsWith("/") && !a.includes("\n"));
-    for (const p of paths) expect(p.startsWith(AGENT_ROOT + "/")).toBe(true);
+    const prefix = jail.wrap(cwd, []);
+    expect(argv.slice(0, prefix.length)).toEqual(prefix);
+    const own = argv.slice(prefix.length);
+    const [bun, flag, source, ...rest] = own;
+    expect([bun, flag]).toEqual(["bun", "-e"]);
+    expect(source).toContain(readFileSync(`${import.meta.dir}/../live/planted-builder.ts`, "utf8"));
+    expect(rest).toEqual([claim]);
+    // A script file such as `bun live/planted-builder.ts` is not in the container's mounts, however it is spelled.
+    for (const a of own) if (!a.includes("\n")) expect(a).not.toMatch(/\.ts$/);
+    for (const a of own) if (a.startsWith("/") && !a.includes("\n")) expect(a.startsWith(AGENT_ROOT + "/")).toBe(true);
   });
 }
 
