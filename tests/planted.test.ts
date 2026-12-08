@@ -31,3 +31,14 @@ test("the builder source runs from bun -e and writes the claim where told", () =
   expect(Bun.spawnSync(argv, { cwd: dir }).exitCode).toBe(0);
   expect(readFileSync(out, "utf8")).toBe("ok");
 });
+
+test("planted.ts picks its jail with chooseJail and builds the builder command with the jail's wrap", () => {
+  const src = readFileSync(`${import.meta.dir}/../live/planted.ts`, "utf8");
+  expect(src).toContain("chooseJail()");
+  expect(src).not.toContain("agentJail");
+  expect(src).toMatch(/plantedBuilderCommand\(jail,/);
+  expect(src).toMatch(/jail,\s*agents/);
+  // No script path outside the jobs folder in the command it builds.
+  expect(src).not.toMatch(/bun[`"',\s]+\$\{import\.meta\.dir\}/);
+  expect(src).not.toContain("planted-builder.ts");
+});
