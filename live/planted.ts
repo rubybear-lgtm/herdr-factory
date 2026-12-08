@@ -15,7 +15,7 @@ mkdirSync(home, { recursive: true });
 const jail = chooseJail();
 const store = new Store(`${home}/factory.db`);
 let stop = false;
-const agents = new Herdr(task => task.role === "verifier" ? command(task)
+const agents = new Herdr(task => task.role === "verifier" ? command(task, jail)
   : plantedBuilderCommand(jail, task.cwd, /write (\S+claim\.json)/.exec(task.prompt)![1]!));
 const f = new Factory({ store, home, jail, agents, forge: new GitHub(), pollMs: 3000, graceMs: 60_000, notify: (t, b) => console.log(t, b),
   stopped: () => stop ||= (store.get(id)?.attempt ?? 1) > 1 });

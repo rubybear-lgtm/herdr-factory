@@ -37,6 +37,7 @@ test("planted.ts picks its jail with chooseJail and builds the builder command w
   expect(src).toContain("chooseJail()");
   expect(src).not.toContain("agentJail");
   expect(src).toMatch(/plantedBuilderCommand\(jail,/);
+  expect(src).toMatch(/command\(task, jail\)/);
   expect(src).toMatch(/jail,\s*agents/);
   // No script path outside the jobs folder in the command it builds.
   expect(src).not.toMatch(/bun[`"',\s]+\$\{import\.meta\.dir\}/);
