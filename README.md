@@ -2,7 +2,7 @@
 
 Turns an issue into a merged pull request. A builder agent writes the change, a different agent checks it, and the factory pushes, opens the PR and merges it once everything passes.
 
-Agents run in a **Docker container** that sees only the jobs folder and its own home volume. Your files, logins, keychain and GitHub don't exist in there. Only the factory script, running as you, talks to GitHub. See [docs/agent-isolation.md](docs/agent-isolation.md) for the design.
+Agents run in a **Docker container** that sees only its own job's folder (the top folder under the jobs folder) and its own home volume. Your files, logins, keychain and GitHub don't exist in there. Only the factory script, running as you, talks to GitHub. See [docs/agent-isolation.md](docs/agent-isolation.md) for the design.
 
 The older setup, a separate Mac user called `factory-agent`, still works as a fallback: set `FACTORY_JAIL=user`. See [Fallback: the factory-agent Mac user](#fallback-the-factory-agent-mac-user).
 
@@ -35,7 +35,7 @@ mkdir -p /Users/Shared/factory/jobs && chmod 700 /Users/Shared/factory/jobs
 bash docker/build.sh
 ```
 
-The image (`herdr-factory-agent`) is Debian with git, Bun, Claude Code, agy and pstack, installed with their official installers. Re-run it to update the tools. Each command runs as an unprivileged user, with no capabilities, through `docker/run.sh`, which refuses any folder outside the jobs folder.
+The image (`herdr-factory-agent`) is Debian with git, Bun, Claude Code, agy and pstack, installed with their official installers. Re-run it to update the tools. Each command runs as an unprivileged user, with no capabilities, through `docker/run.sh`, which mounts only the job's own folder, and refuses the jobs folder itself and anything outside it.
 
 Agent logins and settings live in the Docker volume `factory-agent-home`, mounted as the container's home folder. Rebuilding the image keeps them.
 
