@@ -199,8 +199,8 @@ test("manager advice reaches the builder after a rejection", async () => {
   expect((await w.go()).stage).toBe("done"); expect(second).toContain("fix typo"); expect(w.manages).toBe(2);
 });
 test("manager can pick an allowed builder", async () => {
-  const w = await world({ team: ["auto", "claude", "agy"] }); w.o.manage = async t => w.goodManage(t, { builder: "codex" });
-  const j = await w.go(); expect(j.stage).toBe("done"); expect(j.builder).toBe("codex");
+  const w = await world({ team: ["auto", "claude", "agy"] }); w.o.manage = async t => w.goodManage(t, { builder: "agy" });
+  const j = await w.go(); expect(j.stage).toBe("done"); expect(j.builder).toBe("agy");
 });
 test("manager can't pick the checker as builder", async () => {
   const w = await world({ team: ["auto", "claude", "agy"] }); w.o.manage = async t => w.goodManage(t, { builder: "claude" });

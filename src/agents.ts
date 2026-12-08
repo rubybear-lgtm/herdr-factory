@@ -19,9 +19,13 @@ export const AGENTS = ["claude", "codex", "agy", "omp"] as const;
 export type AgentName = typeof AGENTS[number];
 export const DEFAULT_BUILDER: AgentName = "claude";
 
+// Agents signed in as factory-agent. Sign one in before adding it here.
+export const READY: readonly AgentName[] = ["claude", "agy"];
+
 export function parseAgent(name: string): AgentName {
   const found = AGENTS.find(a => a === name);
-  if (!found) throw new Error(`unknown agent ${name}. Choose ${AGENTS.join(", ")}`);
+  if (!found) throw new Error(`unknown agent ${name}. Choose ${READY.join(", ")}`);
+  if (!READY.includes(found)) throw new Error(`${found} is not signed in as factory-agent. Choose ${READY.join(", ")}`);
   return found;
 }
 
@@ -43,7 +47,7 @@ export function parseManager(name: string): string {
 }
 
 // The builders a manager may pick from.
-export const choices = (verifier?: string): AgentName[] => AGENTS.filter(a => a !== verifier);
+export const choices = (verifier?: string): AgentName[] => READY.filter(a => a !== verifier);
 
 // Where pstack lives for the agent user, who can't read Ruben's home folder.
 export const AGENT_PSTACK = "/usr/local/lib/factory-agent/pstack";

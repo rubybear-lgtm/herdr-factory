@@ -1,12 +1,15 @@
 import { expect, test } from "bun:test";
 import { LOCAL_ROOT, agentJail } from "../src/jail.ts";
-import { AGENTS, command, parseAgent, verifierFor } from "../src/agents.ts";
+import { AGENTS, READY, command, parseAgent, verifierFor } from "../src/agents.ts";
 
 const task = (role: "builder" | "verifier", agent: string) => ({ name: "x", role, out: "/out", agent, repo: "/r", cwd: "/w", prompt: "write /elsewhere/claim.json" });
-for (const a of AGENTS) test(`${a} builds and someone else checks`, () => {
+for (const a of READY) test(`${a} builds and someone else checks`, () => {
   expect(command(task("builder", a), LOCAL_ROOT("/"))[0]).toBe(a);
   expect(command(task("verifier", a), LOCAL_ROOT("/"))[0]).toBe(verifierFor(a));
   expect(verifierFor(a)).not.toBe(a);
+});
+test("agents not signed in are refused", () => {
+  for (const a of AGENTS.filter(a => !READY.includes(a))) expect(() => parseAgent(a)).toThrow(/not signed in/);
 });
 test("unknown agents are refused", () => { expect(() => parseAgent("bash")).toThrow(/unknown agent/); });
 test("a validator can be chosen, but not the builder itself", () => {
@@ -15,7 +18,7 @@ test("a validator can be chosen, but not the builder itself", () => {
   expect(() => verifierFor("claude", "omp")).toThrow(/must be/);
 });
 test("issue text can't change the output folder", () => {
-  for (const a of AGENTS) expect(command(task("builder", a)).slice(0, -1)).not.toContain("/elsewhere");
+  for (const a of READY) expect(command(task("builder", a)).slice(0, -1)).not.toContain("/elsewhere");
 });
 test("agents start as the agent user, in their folder", () => {
   expect(command(task("builder", "claude")).slice(0, 6)).toEqual(["sudo", "-n", "-u", "factory-agent", "/usr/local/libexec/factory-run", "/w"]);
