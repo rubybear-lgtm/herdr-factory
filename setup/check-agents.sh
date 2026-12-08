@@ -5,7 +5,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 case ${FACTORY_JAIL:-docker} in
-  docker) RUN=(docker/run.sh /Users/Shared/factory/jobs) ;;
+  docker) mkdir -p /Users/Shared/factory/jobs/setup; RUN=(docker/run.sh /Users/Shared/factory/jobs/setup) ;;
   user)   RUN=(sudo -n -u factory-agent /usr/local/libexec/factory-run /Users/Shared/factory/jobs) ;;
   *)      echo "FACTORY_JAIL must be docker or user"; exit 2 ;;
 esac

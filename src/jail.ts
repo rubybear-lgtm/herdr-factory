@@ -82,6 +82,12 @@ export async function prepare(jail: Jail, repo: string, path: string, sha: strin
 
 export async function drop(jail: Jail, path: string) {
   if (!existsSync(inside(jail, path))) return;
+  // A job's top folder can't be removed from inside its own mount: empty it there, then remove the husk here.
+  if (resolve(dirname(path)) === resolve(jail.root)) {
+    await jmust(jail, path, ["find", ".", "-mindepth", "1", "-delete"]);
+    rmSync(path, { recursive: true, force: true });
+    return;
+  }
   await jmust(jail, dirname(path), ["rm", "-rf", "--", path]);
 }
 

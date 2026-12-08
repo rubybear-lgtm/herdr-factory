@@ -2,7 +2,7 @@
 
 Turns an issue into a merged pull request. A builder agent writes the change, a different agent checks it, and the factory pushes, opens the PR and merges it once everything passes.
 
-Agents run in a **Docker container** that sees only the jobs folder and its own home volume. Your files, logins, keychain and GitHub don't exist in there. Only the factory script, running as you, talks to GitHub. See [docs/agent-isolation.md](docs/agent-isolation.md) for the design.
+Agents run in a **Docker container** that sees only its own job's folder (the top folder under the jobs folder) and its own home volume. Your files, logins, keychain and GitHub don't exist in there. Only the factory script, running as you, talks to GitHub. See [docs/agent-isolation.md](docs/agent-isolation.md) for the design.
 
 The older setup, a separate Mac user called `factory-agent`, still works as a fallback: set `FACTORY_JAIL=user`. See [Fallback: the factory-agent Mac user](#fallback-the-factory-agent-mac-user).
 
@@ -35,7 +35,7 @@ mkdir -p /Users/Shared/factory/jobs && chmod 700 /Users/Shared/factory/jobs
 bash docker/build.sh
 ```
 
-The image (`herdr-factory-agent`) is Debian with git, Bun, Claude Code, agy and pstack, installed with their official installers. Re-run it to update the tools. Each command runs as an unprivileged user, with no capabilities, through `docker/run.sh`, which refuses any folder outside the jobs folder.
+The image (`herdr-factory-agent`) is Debian with git, Bun, Claude Code, agy and pstack, installed with their official installers. Re-run it to update the tools. Each command runs as an unprivileged user, with no capabilities, through `docker/run.sh`, which mounts only the job's own folder, and refuses the jobs folder itself and anything outside it.
 
 Agent logins and settings live in the Docker volume `factory-agent-home`, mounted as the container's home folder. Rebuilding the image keeps them.
 
@@ -49,23 +49,23 @@ All 14 checks should pass.
 
 ### 3. Sign in the agents
 
-Run a command in the container with `docker/run.sh /Users/Shared/factory/jobs <command>`. There is no keychain and no browser in the container, so every login is saved as a file in the volume, and nothing can pop up on your screen.
+Make a scratch job folder once with `mkdir -p /Users/Shared/factory/jobs/setup`. Then run a command in the container with `docker/run.sh /Users/Shared/factory/jobs/setup <command>`. There is no keychain and no browser in the container, so every login is saved as a file in the volume, and nothing can pop up on your screen.
 
 **Claude's first-run settings** (once):
 
 ```sh
-docker/run.sh /Users/Shared/factory/jobs bun -e 'const f=require("fs"),H=process.env.HOME;const c=f.existsSync(H+"/.claude.json")?JSON.parse(f.readFileSync(H+"/.claude.json","utf8")):{};c.hasCompletedOnboarding=true;f.writeFileSync(H+"/.claude.json",JSON.stringify(c));f.mkdirSync(H+"/.claude",{recursive:true});f.writeFileSync(H+"/.claude/settings.json",JSON.stringify({skipDangerousModePermissionPrompt:true}))'
+docker/run.sh /Users/Shared/factory/jobs/setup bun -e 'const f=require("fs"),H=process.env.HOME;const c=f.existsSync(H+"/.claude.json")?JSON.parse(f.readFileSync(H+"/.claude.json","utf8")):{};c.hasCompletedOnboarding=true;f.writeFileSync(H+"/.claude.json",JSON.stringify(c));f.mkdirSync(H+"/.claude",{recursive:true});f.writeFileSync(H+"/.claude/settings.json",JSON.stringify({skipDangerousModePermissionPrompt:true}))'
 ```
 
 **Claude** (uses your subscription, not the API): as yourself, run `claude setup-token`, sign in, and copy the `sk-ant-oat…` token. Save it at a hidden prompt (fish shell):
 
 ```fish
-read -s -P "token: " t; echo $t | docker/run.sh /Users/Shared/factory/jobs sh -c 'read t; umask 077; echo "export CLAUDE_CODE_OAUTH_TOKEN=$t" > ~/.factory-env'; set -e t
+read -s -P "token: " t; echo $t | docker/run.sh /Users/Shared/factory/jobs/setup sh -c 'read t; umask 077; echo "export CLAUDE_CODE_OAUTH_TOKEN=$t" > ~/.factory-env'; set -e t
 ```
 
 The container loads `~/.factory-env` before every command. Put only `export` lines in it.
 
-**agy:** run `docker/run.sh /Users/Shared/factory/jobs agy` in a terminal, choose **Google OAuth**, open the link in Chrome, and paste the code into the terminal yourself. Its login is saved in `~/.gemini/antigravity-cli/`.
+**agy:** run `docker/run.sh /Users/Shared/factory/jobs/setup agy` in a terminal, choose **Google OAuth**, open the link in Chrome, and paste the code into the terminal yourself. Its login is saved in `~/.gemini/antigravity-cli/`.
 
 **Check every agent answers with nobody at the keyboard:**
 
