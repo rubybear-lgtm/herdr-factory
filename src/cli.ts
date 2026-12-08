@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { assertAllowed, command, DEFAULT_BUILDER, parseAgent, parseManager, verifierFor, VERIFIERS } from "./agents.ts";
+import { type AgentName, assertAllowed, command, DEFAULT_BUILDER, parseAgent, parseManager, verifierFor, VERIFIERS } from "./agents.ts";
 import { agentJail, FACTORY_RUN } from "./jail.ts";
 import { loadConfig } from "./config.ts";
 import { GitHub } from "./github.ts";
@@ -111,7 +111,7 @@ switch (cmd) {
       const jobs = await Promise.all(store.all().map(async j => {
         const key = j.issue.id.toLowerCase();
         const url = (await sh(["git", "remote", "get-url", "origin"], j.repo)).out.replace(/^git@github\.com:/, "https://github.com/").replace(/\.git$/, "");
-        return { id: j.issue.id, title: j.issue.title, stage: j.stage, attempt: j.attempt, reason: j.reason, builder: j.builder === "auto" ? "manager picks, then" : j.builder ?? DEFAULT_BUILDER, manager: j.manager ?? null, verifier: j.verifier ?? verifierFor(parseAgent(j.builder ?? DEFAULT_BUILDER)), pr: j.pr,
+        return { id: j.issue.id, title: j.issue.title, stage: j.stage, attempt: j.attempt, reason: j.reason, builder: j.builder === "auto" ? "manager picks, then" : j.builder ?? DEFAULT_BUILDER, manager: j.manager ?? null, verifier: j.verifier ?? verifierFor((j.builder ?? DEFAULT_BUILDER) as AgentName), pr: j.pr,
           url: j.pr && url.startsWith("https://github.com/") ? `${url}/pull/${j.pr}` : null,
           agent: live.find(t => t.name?.startsWith(`f-${key}-`))?.address ?? null,
           running: live.some(t => t.name === `run-${key}`),
