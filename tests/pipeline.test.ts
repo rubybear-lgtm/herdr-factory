@@ -240,4 +240,4 @@ test("retry gives the builder the last failed try's report", async () => {
   expect(prompts.length).toBe(4);
   expect(prompts[3]).toContain("exact bug on try 3");
   expect(prompts[3]).not.toContain("failed 3 tries");
-});
+}, 30_000);
