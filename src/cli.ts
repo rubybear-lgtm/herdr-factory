@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { assertAllowed, command, DEFAULT_BUILDER, parseAgent, parseManager, verifierFor, VERIFIERS } from "./agents.ts";
+import { agentJail, FACTORY_RUN } from "./jail.ts";
 import { loadConfig } from "./config.ts";
 import { GitHub } from "./github.ts";
 import { Herdr } from "./herdr.ts";
@@ -15,9 +16,11 @@ mkdirSync(home, { recursive: true });
 const stop = join(home, "STOP");
 const [cmd, ...args] = process.argv.slice(2);
 
+// Unattended agents run only as the agent user. Run setup/install.sh first.
 const open = () => {
+  if (!existsSync(FACTORY_RUN)) throw new Error("the agent user is not set up. Run: sudo bash setup/install.sh");
   const store = new Store(join(home, "factory.db"));
-  return { store, factory: new Factory({ store, home, agents: new Herdr(command), forge: new GitHub(), stopped: () => existsSync(stop), pollMs: 5000, graceMs: 60_000,
+  return { store, factory: new Factory({ store, home, jail: agentJail, agents: new Herdr(t => command(t)), forge: new GitHub(), stopped: () => existsSync(stop), pollMs: 5000, graceMs: 60_000,
     notify: (title, body) => { console.log(`! ${title}: ${body}`); } }) };
 };
 const go = async (id: string, f: Factory, store: Store) => {

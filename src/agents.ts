@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { agentJail, type Jail } from "./jail.ts";
 import { must } from "./sh.ts";
 import type { AgentTask } from "./types.ts";
 
@@ -44,14 +45,21 @@ export function parseManager(name: string): string {
 // The builders a manager may pick from.
 export const choices = (verifier?: string): AgentName[] => AGENTS.filter(a => a !== verifier);
 
-export function command(task: AgentTask): string[] {
+// Where pstack lives for the agent user, who can't read Ruben's home folder.
+export const AGENT_PSTACK = "/usr/local/lib/factory-agent/pstack";
+
+export function command(task: AgentTask, jail: Jail = agentJail): string[] {
+  return jail.wrap(task.cwd, agentArgv(task, jail === agentJail ? AGENT_PSTACK : join(homedir(), "Documents/dev/artfct-pstack")));
+}
+
+function agentArgv(task: AgentTask, pstack: string): string[] {
   const out = task.out;
   const agent = task.role === "manager" ? parseAgent(parseManager(task.agent ?? ""))
     : task.role === "builder" ? parseAgent(task.agent ?? DEFAULT_BUILDER)
     : verifierFor(parseAgent(task.agent ?? DEFAULT_BUILDER), task.verifier);
   switch (agent) {
     case "claude": return ["claude", "--permission-mode", "bypassPermissions", "--strict-mcp-config",
-      "--plugin-dir", join(homedir(), "Documents/dev/artfct-pstack"),
+      "--plugin-dir", pstack,
       "--disallowedTools", "Bash(git push:*),Bash(gh:*),Agent,WebFetch,WebSearch", "--", task.prompt];
     // Codex may not write to .git, so the factory commits for it.
     case "codex": return ["codex", "-a", "never", "-s", "workspace-write", "--add-dir", out, "--", task.prompt];

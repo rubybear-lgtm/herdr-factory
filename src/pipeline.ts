@@ -1,19 +1,20 @@
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { choices } from "./agents.ts";
 import { loadConfig } from "./config.ts";
 import { followUps, judge, readClaim, readGuidance, readPlan } from "./proof.ts";
+import { checkout, collect, commitAll, drop, inspect, jrun, prepare, rgit, SAFE_GIT, shareDir, type Jail } from "./jail.ts";
 import { sh } from "./sh.ts";
 import type { Store } from "./store.ts";
 import type { Agents, Claim, Config, Forge, Issue, Job } from "./types.ts";
-import { dropTree, ensureBranchTree, freshTree, git, weakensChecks } from "./worktree.ts";
+import { weakensChecks } from "./worktree.ts";
 
 export const MAX_ATTEMPTS = 3;
 export const MAX_BASE_MOVES = 5;
 export const FINAL = new Set(["done", "needs_human", "merged_outside"]);
 
 export interface Deps {
-  store: Store; agents: Agents; forge: Forge; home: string;
+  store: Store; agents: Agents; forge: Forge; home: string; jail: Jail;
   notify(title: string, body: string): void;
   stopped(): boolean;
   crash?(point: string): void; // tests kill the script here, after a side effect and before saving
@@ -79,10 +80,12 @@ export class Factory {
   }
 
   private paths(job: Job) {
-    const root = join(this.d.home, "jobs", slug(job.issue.id));
-    const run = join(root, `try-${job.attempt}`);
-    mkdirSync(run, { recursive: true });
-    return { root, run, build: join(root, "build"), check: join(root, "check"), old: join(root, "old"), claim: join(run, "claim.json") };
+    // Notes the factory trusts stay where only Ruben can write. Agents write only under share.
+    const state = join(this.d.home, "jobs", slug(job.issue.id), `try-${job.attempt}`);
+    const root = join(this.d.jail.root, slug(job.issue.id)), share = join(root, `try-${job.attempt}`);
+    mkdirSync(state, { recursive: true });
+    shareDir(this.d.jail, share);
+    return { state, root, share, build: join(share, "build"), check: join(share, "check"), old: join(share, "old"), claim: join(share, "claim.json") };
   }
 
   private async step(job: Job) {
@@ -109,12 +112,12 @@ export class Factory {
 
   // Asks the manager for one file. Null means keep waiting. The manager can't change code.
   private async consult(job: Job, name: string, sha: string, file: string, prompt: string): Promise<{ bad: string | null } | null> {
-    const p = this.paths(job), tree = join(p.root, name), out = join(p.run, name), settled = join(out, "settled.json"), started = join(out, "started");
+    const p = this.paths(job), tree = join(p.share, `${name}-code`), out = join(p.share, name), settled = join(p.state, `${name}.settled.json`), started = join(p.state, `${name}.started`);
     if (!existsSync(settled)) {
       if (!existsSync(started)) {
-        rmSync(out, { recursive: true, force: true });
-        mkdirSync(out, { recursive: true });
-        await freshTree(job.repo, tree, sha);
+        await drop(this.d.jail, out);
+        shareDir(this.d.jail, out);
+        await this.tree(job, tree, sha);
         await Bun.write(started, sha);
       }
       await this.d.agents.ensure({ name, role: "manager", out, agent: job.manager, repo: job.repo, cwd: tree, prompt });
@@ -124,18 +127,19 @@ export class Factory {
       if (s.kind === "blocked" && this.brief(`${name}-blocked`)) return null;
       if (s.kind === "settled" && !existsSync(file) && this.brief(name)) return null;
       let bad = s.kind === "blocked" ? `manager is stuck: ${s.why}` : s.kind === "dead" ? `manager stopped: ${s.why}` : existsSync(file) ? null : "the manager wrote no file";
-      if (await git(tree, "rev-parse", "HEAD") !== await Bun.file(started).text() || await git(tree, "status", "--porcelain")) bad = "manager changed files";
+      const left = await inspect(this.d.jail, tree);
+      if (left.head !== await Bun.file(started).text() || left.dirty) bad = "manager changed files";
       await Bun.write(settled, JSON.stringify({ bad }));
     }
     await this.d.agents.close(name);
-    await dropTree(job.repo, tree);
+    await drop(this.d.jail, tree);
     this.d.crash?.("manager-settled");
     return await Bun.file(settled).json() as { bad: string | null };
   }
 
   private async planning(job: Job, base: string) {
-    const name = `f-${slug(job.issue.id)}-p${job.attempt}`, file = join(this.paths(job).run, name, "plan.json");
-    const sha = await git(job.repo, "rev-parse", `origin/${base}`), pick = job.builder === "auto";
+    const name = `f-${slug(job.issue.id)}-p${job.attempt}`, file = join(this.paths(job).share, name, "plan.json");
+    const sha = await rgit(job.repo, "rev-parse", `origin/${base}`), pick = job.builder === "auto";
     const done = await this.consult(job, name, sha, file, planPrompt(job, file, pick));
     if (!done) return;
     if (done.bad) return this.human(job, done.bad);
@@ -148,9 +152,9 @@ export class Factory {
 
   // A bad review never blocks the work. The builder still gets the raw report.
   private async reviewing(job: Job) {
-    const name = `f-${slug(job.issue.id)}-r${job.attempt}`, file = join(this.paths(job).run, name, "guidance.json");
-    const started = join(this.paths(job).run, name, "started");
-    const sha = existsSync(started) ? (await Bun.file(started).text()).trim() : job.sha ?? await git(job.repo, "rev-parse", `origin/${job.base}`);
+    const name = `f-${slug(job.issue.id)}-r${job.attempt}`, file = join(this.paths(job).share, name, "guidance.json");
+    const started = join(this.paths(job).state, `${name}.started`);
+    const sha = existsSync(started) ? (await Bun.file(started).text()).trim() : job.sha ?? await rgit(job.repo, "rev-parse", `origin/${job.base}`);
     const done = await this.consult(job, name, sha, file, reviewPrompt(job, file));
     if (!done) return;
     let guidance: string | null = null, note = done.bad;
@@ -161,11 +165,12 @@ export class Factory {
 
   private async build(job: Job, base: string) {
     const p = this.paths(job);
-    const built = join(p.run, "built");
+    const built = join(p.state, "built");
     if (existsSync(built)) return this.move(job, "publishing", "built", { sha: (await Bun.file(built).text()).trim() });
-    await ensureBranchTree(job.repo, p.build, job.branch, base);
+    // Each try starts from the last pushed commit, or from the base.
+    await this.tree(job, p.build, job.sha ?? await rgit(job.repo, "rev-parse", `origin/${base}`), job.branch);
     const name = `f-${slug(job.issue.id)}-b${job.attempt}`;
-    await this.d.agents.ensure({ name, role: "builder", out: p.run, agent: job.builder, verifier: job.verifier, repo: job.repo, cwd: p.build, prompt: buildPrompt(job, p.claim) });
+    await this.d.agents.ensure({ name, role: "builder", out: p.share, agent: job.builder, verifier: job.verifier, repo: job.repo, cwd: p.build, prompt: buildPrompt(job, p.claim) });
     this.d.crash?.("builder-started");
     const s = await this.d.agents.wait(name, 60_000);
     if (s.kind === "running") { this.settledAt.delete(name); this.settledAt.delete(`${name}-blocked`); return; }
@@ -173,18 +178,26 @@ export class Factory {
     if (s.kind === "blocked") return this.human(job, `builder is stuck: ${s.why}`);
     if (s.kind === "dead") return this.rejectBuild(job, name, `builder stopped: ${s.why}`);
     try { readClaim(p.claim); } catch (e) { return this.rejectBuild(job, name, (e as Error).message); }
-    if (job.builder === "codex" && await git(p.build, "status", "--porcelain") && await git(p.build, "branch", "--show-current") === job.branch) {
-      await git(p.build, "add", "-A");
-      await git(p.build, "commit", "-qm", `${job.issue.id}: ${job.issue.title}`);
+    let left = await inspect(this.d.jail, p.build);
+    if (job.builder === "codex" && left.dirty && left.branch === job.branch) {
+      await commitAll(this.d.jail, p.build, `${job.issue.id}: ${job.issue.title}`);
+      left = await inspect(this.d.jail, p.build);
     }
-    if (await git(p.build, "status", "--porcelain")) return this.rejectBuild(job, name, "builder left uncommitted files");
-    if (await git(p.build, "branch", "--show-current") !== job.branch) return this.rejectBuild(job, name, "builder switched branches");
-    const sha = await git(p.build, "rev-parse", "HEAD");
-    if (await git(p.build, "rev-list", "--count", `origin/${base}..HEAD`) === "0") return this.rejectBuild(job, name, "builder made no commits");
+    if (left.dirty) return this.rejectBuild(job, name, "builder left uncommitted files");
+    if (left.branch !== job.branch) return this.rejectBuild(job, name, "builder switched branches");
+    const sha = left.head;
+    try { await collect(this.d.jail, job.repo, p.build, sha); } catch (e) { return this.rejectBuild(job, name, `could not collect the work: ${(e as Error).message}`); }
+    if (await rgit(job.repo, "rev-list", "--count", `${job.sha ?? `origin/${base}`}..${sha}`) === "0") return this.rejectBuild(job, name, "builder made no commits");
     await Bun.write(built, sha);
     await this.d.agents.close(name);
     this.d.crash?.("built");
     this.move(job, "publishing", "built", { sha });
+  }
+
+  // A copy of the code at sha that only the agent user writes to.
+  private async tree(job: Job, path: string, sha: string, branch?: string) {
+    const baseSha = await rgit(job.repo, "rev-parse", `origin/${job.base}`);
+    await prepare(this.d.jail, job.repo, path, sha, job.base, baseSha, branch);
   }
 
   // True while a state is too new to trust. Agents report odd states while starting.
@@ -198,14 +211,14 @@ export class Factory {
   private async rejectBuild(job: Job, name: string, reason: string) {
     // An agent can look finished between turns. Give it time to go on before rejecting it.
     if (this.brief(name)) return;
-    if (this.d.agents.screen) await Bun.write(join(this.paths(job).run, "builder-screen.txt"), await this.d.agents.screen(name));
+    if (this.d.agents.screen) await Bun.write(join(this.paths(job).state, "builder-screen.txt"), await this.d.agents.screen(name));
     await this.d.agents.close(name);
     this.fail(job, reason);
   }
 
   private async publish(job: Job, base: string) {
     const p = this.paths(job);
-    await git(p.build, "push", "-q", "--force-with-lease", "origin", `${job.sha}:refs/heads/${job.branch}`);
+    await rgit(job.repo, "push", "-q", "--force", "origin", `${job.sha}:refs/heads/${job.branch}`);
     this.d.crash?.("pushed");
     const claim = readClaim(p.claim);
     const pr = await this.d.forge.findPr(job.repo, job.branch)
@@ -216,7 +229,7 @@ export class Factory {
 
   private async commands(cwd: string, list: string[], timeout: number): Promise<string | null> {
     for (const c of list) {
-      const r = await sh(["/bin/sh", "-c", c], cwd, timeout);
+      const r = await jrun(this.d.jail, cwd, ["/bin/sh", "-c", c], timeout);
       if (r.code !== 0) return `\`${c}\` exited ${r.code}\n${`${r.out}\n${r.err}`.trim().slice(-3000)}`;
     }
     return null;
@@ -224,29 +237,37 @@ export class Factory {
 
   // Brings in the newest base. True means the caller must stop for this step.
   private async baseMoved(job: Job, base: string): Promise<boolean> {
-    const p = this.paths(job), baseSha = await git(job.repo, "rev-parse", `origin/${base}`);
+    const p = this.paths(job), baseSha = await rgit(job.repo, "rev-parse", `origin/${base}`);
     if ((await sh(["git", "merge-base", "--is-ancestor", baseSha, job.sha!], job.repo)).code === 0) { job.baseSha = baseSha; return false; }
     if (job.baseMoves >= MAX_BASE_MOVES) { this.human(job, "the base branch keeps moving"); return true; }
-    const m = await sh(["git", "merge", "-q", "--no-edit", baseSha], p.build);
-    if (m.code !== 0) {
-      await sh(["git", "merge", "--abort"], p.build);
+    // Merging runs no code: hooks are off and merge drivers come only from Ruben's own config.
+    const tree = join(p.state, `merge-${Date.now()}`);
+    await rgit(job.repo, "worktree", "add", "-q", "--detach", "--no-checkout", tree, job.sha!);
+    let merged: string | null = null;
+    try {
+      await rgit(tree, "reset", "-q", "--hard", job.sha!);
+      const m = await sh([...SAFE_GIT, "merge", "-q", "--no-edit", baseSha], tree);
+      if (m.code === 0) merged = await rgit(tree, "rev-parse", "HEAD");
+    } finally { await rgit(job.repo, "worktree", "remove", "--force", tree); }
+    if (!merged) {
       this.fail(job, `merge conflict with ${base}. Merge origin/${base} into your branch and fix it.`);
       return true;
     }
     this.d.crash?.("base-merged");
-    this.move(job, "publishing", "base moved, starting checks again", { sha: await git(p.build, "rev-parse", "HEAD"), baseMoves: job.baseMoves + 1, verifyRound: 0 });
+    this.move(job, "publishing", "base moved, starting checks again", { sha: merged, baseMoves: job.baseMoves + 1, verifyRound: 0 });
     return true;
   }
 
   private async check(job: Job, config: Config, base: string) {
     if (await this.baseMoved(job, base)) return;
     const p = this.paths(job), limit = config.stageMinutes * 60_000;
-    const marker = join(p.run, `checked-${job.sha}`);
+    const marker = join(p.state, `checked-${job.sha}`);
     if (!existsSync(marker)) {
       const claim = readClaim(p.claim);
-      await freshTree(job.repo, p.check, job.sha!);
+      await drop(this.d.jail, p.check);
+      await this.tree(job, p.check, job.sha!);
       const bad = await this.commands(p.check, [...config.setup, ...config.checks], limit) ?? await this.proveTest(job, config, claim, p);
-      await dropTree(job.repo, p.check);
+      await drop(this.d.jail, p.check);
       if (bad) return this.fail(job, bad);
       await Bun.write(marker, "ok");
       this.d.crash?.("checked");
@@ -263,31 +284,36 @@ export class Factory {
   private async proveTest(job: Job, config: Config, claim: Claim, p: { check: string; old: string }): Promise<string | null> {
     if (claim.kind === "chore") return null;
     const limit = config.stageMinutes * 60_000;
-    const changed = (await git(job.repo, "diff", "--name-only", `${job.baseSha}...${job.sha}`)).split("\n");
+    const changed = (await rgit(job.repo, "diff", "--name-only", `${job.baseSha}...${job.sha}`)).split("\n");
     if (!claim.testFiles.every(f => changed.includes(f))) return "the named test files are not part of this change";
     const now = await this.commands(p.check, [claim.testCommand!], limit);
     if (now) return `the new test fails: ${now}`;
     if (claim.kind !== "bug") return null;
-    await freshTree(job.repo, p.old, job.baseSha!);
+    await drop(this.d.jail, p.old);
+    // The copy holds both commits: the new one and the base it came from.
+    await this.tree(job, p.old, job.sha!);
     try {
+      await checkout(this.d.jail, p.old, job.baseSha!, ["."]);
+      await jrun(this.d.jail, p.old, ["git", "clean", "-qfd"]);
+      await checkout(this.d.jail, p.old, job.sha!, claim.testFiles);
       const setup = await this.commands(p.old, config.setup, limit);
       if (setup) return `could not prepare the old code: ${setup}`;
-      await git(p.old, "checkout", "-q", job.sha!, "--", ...claim.testFiles);
       return await this.commands(p.old, [claim.testCommand!], limit) ? null : "the new test also passes on the old code, so it does not catch the bug";
-    } finally { await dropTree(job.repo, p.old); }
+    } finally { await drop(this.d.jail, p.old); }
   }
 
   private async verify(job: Job, config: Config, base: string) {
     const p = this.paths(job), n = job.verifyRound;
     const name = `f-${slug(job.issue.id)}-v${job.attempt}-${job.baseMoves}-${n}`;
-    const tree = join(p.root, name), out = join(p.run, name), verdict = join(out, "verdict.json"), started = join(out, "started");
+    const tree = join(p.share, `${name}-code`), out = join(p.share, name), verdict = join(out, "verdict.json"), started = join(p.state, `${name}.started`);
     const claim = readClaim(p.claim);
-    const settled = join(out, "settled.json");
+    const settled = join(p.state, `${name}.settled.json`);
     if (!existsSync(settled)) {
       if (!existsSync(started)) {
-        rmSync(out, { recursive: true, force: true });
-        mkdirSync(out, { recursive: true });
-        await freshTree(job.repo, tree, job.sha!);
+        await drop(this.d.jail, out);
+        await drop(this.d.jail, tree);
+        shareDir(this.d.jail, out);
+        await this.tree(job, tree, job.sha!);
         await Bun.write(started, job.sha!);
       }
       await this.d.agents.ensure({ name, role: "verifier", out, agent: job.builder, verifier: job.verifier, repo: job.repo, cwd: tree, prompt: verifyPrompt(job, config, claim, out, base) });
@@ -297,11 +323,12 @@ export class Factory {
       if (s.kind === "blocked" && this.brief(`${name}-blocked`)) return;
     if (s.kind === "blocked") return this.human(job, `verifier is stuck: ${s.why}`);
       let bad = s.kind === "dead" ? `verifier stopped: ${s.why}` : judge(verdict, job.sha!, out, needed(job, claim));
-      if (await git(tree, "rev-parse", "HEAD") !== job.sha || await git(tree, "status", "--porcelain")) bad = "verifier changed files, so its verdict does not count";
+      const left = await inspect(this.d.jail, tree);
+      if (left.head !== job.sha || left.dirty) bad = "verifier changed files, so its verdict does not count";
       await Bun.write(settled, JSON.stringify({ bad, followUps: followUps(verdict) }));
     }
     await this.d.agents.close(name);
-    await dropTree(job.repo, tree);
+    await drop(this.d.jail, tree);
     const { bad, followUps: later = [] } = await Bun.file(settled).json() as { bad: string | null; followUps?: string[] };
     for (const f of later) this.d.store.save(job, `follow-up: ${f}`);
     if (bad) return this.fail(job, bad);
@@ -328,7 +355,7 @@ export class Factory {
   }
 
   private async finish(job: Job, note: string) {
-    await dropTree(job.repo, this.paths(job).build);
+    await drop(this.d.jail, join(this.d.jail.root, slug(job.issue.id)));
     this.move(job, "done", note);
   }
 }
@@ -363,7 +390,7 @@ Write ${file} as JSON: {"cause":"...","instructions":"..."}`;
 }
 
 function buildPrompt(job: Job, claim: string) {
-  return `You are the builder. Follow pstack poteto-mode. Make this change in the current worktree on branch ${job.branch}.
+  return `You are the builder. Follow pstack poteto-mode. Make this change in the current folder on branch ${job.branch}.
 ${job.builder === "codex" ? "Do not commit. The factory commits your files." : "Commit your work."} Do not push, open a pull request, merge, or start other agents.
 ${fence(job.issue)}
 ${job.plan ? `The manager's plan:\nGoal: ${job.plan.goal}\n${job.plan.steps.map(x => `- ${x}`).join("\n")}\nIt must do this:\n${job.plan.acceptance.map(x => `- ${x}`).join("\n")}\n` : ""}${job.feedback ? `Your last try was rejected. Fix the cause:\n${job.feedback}\n` : ""}When finished, write ${claim} as JSON:

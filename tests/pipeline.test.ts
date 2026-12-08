@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Factory, type Deps } from "../src/pipeline.ts";
 import { must } from "../src/sh.ts";
+import { LOCAL_ROOT } from "../src/jail.ts";
 import { Store } from "../src/store.ts";
 import type { AgentState, AgentTask, Forge, Pr } from "../src/types.ts";
 
@@ -71,7 +72,7 @@ class World {
   };
   deps(): Deps {
     return {
-      store: new Store(join(this.home, "f.db")), forge: this.forge, home: this.home, stopped: () => this.stop,
+      jail: LOCAL_ROOT(join(this.root, "work")), store: new Store(join(this.home, "f.db")), forge: this.forge, home: this.home, stopped: () => this.stop,
       notify: t => { this.notes.push(t); }, now: () => this.clock,
       crash: p => { if (p === this.o.crash && !this.crashed) { this.crashed = true; throw new Error("CRASH"); } },
       agents: {
