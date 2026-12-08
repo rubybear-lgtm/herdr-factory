@@ -1,6 +1,6 @@
 # Keeping agents away from your logins and files
 
-Status: design, not built. Written 2026-12-03.
+Status: built 2026-12-07. Written 2026-12-03. Setup steps are in the README.
 
 ## The problem
 
