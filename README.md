@@ -183,4 +183,4 @@ The fallback Mac user:
 cd / && sudo bash ~/Documents/dev/herdr-factory/setup/uninstall.sh
 ```
 
-This deletes `factory-agent`, the launcher, the copied tools and `/Users/Shared/factory`. Your home folder stays closed to other users.
+This deletes `factory-agent`, its sudoers rule, the launcher and the copied tools. It keeps `/Users/Shared/factory` and `/Users/Shared/factory/jobs` with their contents, because the Docker setup uses them. Before it deletes the user, it removes `factory-agent`'s ACL entries from the jobs folder and below, then hands the jobs folder to you (the `sudo` user) and keeps it `chmod 700`. It refuses to run without `$SUDO_USER`. Running it twice is safe. Your home folder stays closed to other users.
