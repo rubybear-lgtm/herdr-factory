@@ -1,0 +1,1 @@
+{"id":"SBX-63","title":"Hello commands reject extra arguments","body":"`codex-hello`, `omp-hello` and `agy-hello` take no arguments but still ignore extra ones. Make them behave like `list`, `count`, `first` and `last` now do: print an error naming the command to stderr and exit 1 when given any extra argument. Add tests."}
