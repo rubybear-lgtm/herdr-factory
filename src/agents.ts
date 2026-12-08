@@ -5,7 +5,7 @@ import { must } from "./sh.ts";
 import type { AgentTask } from "./types.ts";
 
 // Ruben allowed unattended agents here only. Adding a repo needs a new OK.
-const UNATTENDED = new Set(["rubybear-lgtm/factory-sandbox", "rubybear-lgtm/herdr-factory"]); // herdr-factory: OK 2026-12-07, auto-merge
+export const UNATTENDED = new Set(["rubybear-lgtm/factory-sandbox", "rubybear-lgtm/herdr-factory"]); // herdr-factory: OK 2026-12-07, auto-merge
 
 export async function assertAllowed(repo: string) {
   for (const flag of [[], ["--push"]]) {

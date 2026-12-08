@@ -1,11 +1,12 @@
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { type AgentName, assertAllowed, command, DEFAULT_BUILDER, parseAgent, parseManager, verifierFor, VERIFIERS } from "./agents.ts";
+import { type AgentName, assertAllowed, command, DEFAULT_BUILDER, parseAgent, parseManager, READY, UNATTENDED, verifierFor, VERIFIERS } from "./agents.ts";
 import { DOCKER_RUN, dockerJail } from "./jail.ts";
 import { loadConfig } from "./config.ts";
 import { GitHub } from "./github.ts";
 import { Herdr } from "./herdr.ts";
+import { agentSignedIn, type CheckRun, parseChecks, repoChoices } from "./panel.ts";
 import { Factory } from "./pipeline.ts";
 import { must, sh } from "./sh.ts";
 import { Store } from "./store.ts";
@@ -124,7 +125,35 @@ switch (cmd) {
     for (const j of store.all()) console.log(`${j.issue.id}  ${j.stage}  try ${j.attempt}  ${j.pr ? `PR #${j.pr}` : ""}  ${j.reason ?? ""}`);
     break;
   }
+  case "health": { // the Herdr panel's health strip
+    const [info, image] = await Promise.all([sh(["docker", "info"], undefined, 5000).catch(() => null), sh(["docker", "image", "inspect", "herdr-factory-agent", "--format", "{{.Created}}"], undefined, 5000).catch(() => null)]);
+    const saved = (k: "isolation" | "agents") => { try { return (JSON.parse(readFileSync(join(home, "health.json"), "utf8")) as Record<string, CheckRun>)[k] ?? null; } catch { return null; } };
+    const agents = saved("agents"), isolation = saved("isolation"), created = image?.code === 0 ? Date.parse(image.out) : NaN;
+    console.log(JSON.stringify({
+      docker: info?.code === 0,
+      image: { built: image?.code === 0, at: Number.isNaN(created) ? null : created },
+      agents: READY.map(name => ({ name, ok: agents ? agentSignedIn(agents, name) : null })), agentsAt: agents?.at ?? null,
+      isolation: isolation ? { passed: isolation.passed, total: isolation.passed + isolation.failed, at: isolation.at } : null }));
+    break;
+  }
+  case "check": {
+    const root = join(import.meta.dir, "..");
+    const run = async (script: string) => { const r = await sh(["bash", join(root, "docker", script)], root, 15 * 60_000); return parseChecks(`${r.out}\n${r.code !== 0 && !r.out ? `FAIL: ${script} ${r.err.slice(-200)}` : ""}`); };
+    const isolation = await run("check-isolation.sh"), agents = await run("check-agents.sh");
+    writeFileSync(join(home, "health.json"), JSON.stringify({ isolation, agents }));
+    for (const [name, r] of [["isolation", isolation], ["agents", agents]] as const) {
+      console.log(`${name}: ${r.passed} passed, ${r.failed} failed`);
+      for (const i of r.items.filter(i => !i.ok)) console.log(`  FAIL: ${i.text}`);
+    }
+    process.exit(isolation.failed + agents.failed === 0 ? 0 : 1);
+  }
+  case "repos": { // the Herdr panel's New job form
+    const ids = new Store(join(home, "factory.db")).all().map(j => j.issue.id);
+    const repos = repoChoices(UNATTENDED, join(homedir(), "Documents/dev"), ids);
+    console.log(args[0] === "--json" ? JSON.stringify({ repos, ready: READY }) : repos.map(r => `${r.name}  ${r.folder}  next ${r.nextId}`).join("\n"));
+    break;
+  }
   case "stop": await Bun.write(stop, String(Date.now())); console.log("Stopped. Nothing will merge."); break;
   case "resume": rmSync(stop, { force: true }); console.log("Resumed."); break;
-  default: console.log("factory run <issue.json> <repo> <base> | retry <id> | continue <id> | launch <id> | doctor <repo> <base> | status | stop | resume"); process.exit(cmd ? 1 : 0);
+  default: console.log("factory run <issue.json> <repo> <base> | retry <id> | continue <id> | launch <id> | doctor <repo> <base> | status | health --json | check | repos --json | stop | resume"); process.exit(cmd ? 1 : 0);
 }
