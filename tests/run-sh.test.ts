@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -30,4 +30,16 @@ test("a job's top folder mounts as itself", async () => {
 });
 test("the jobs folder itself and outside folders are refused", async () => {
   for (const d of [jobs, `${jobs}/`, root, "/tmp", join(jobs, "a/../..")]) expect((await run(d)).code).toBe(2);
+});
+
+test("drop removes a job's top folder, which run.sh can't be pointed above", async () => {
+  const { drop } = await import("../src/jail.ts");
+  const j = join(jobs, "gone");
+  mkdirSync(join(j, "try-1/.hidden"), { recursive: true });
+  writeFileSync(join(j, "try-1/.hidden/f"), "x");
+  const seen: string[] = [];
+  const jail = { root: jobs, wrap: (cwd: string, argv: string[]) => { seen.push(cwd); return argv; } };
+  await drop(jail, j);
+  expect(existsSync(j)).toBe(false);
+  expect(seen).toEqual([j]);
 });

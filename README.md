@@ -49,23 +49,23 @@ All 14 checks should pass.
 
 ### 3. Sign in the agents
 
-Run a command in the container with `docker/run.sh /Users/Shared/factory/jobs <command>`. There is no keychain and no browser in the container, so every login is saved as a file in the volume, and nothing can pop up on your screen.
+Make a scratch job folder once with `mkdir -p /Users/Shared/factory/jobs/setup`. Then run a command in the container with `docker/run.sh /Users/Shared/factory/jobs/setup <command>`. There is no keychain and no browser in the container, so every login is saved as a file in the volume, and nothing can pop up on your screen.
 
 **Claude's first-run settings** (once):
 
 ```sh
-docker/run.sh /Users/Shared/factory/jobs bun -e 'const f=require("fs"),H=process.env.HOME;const c=f.existsSync(H+"/.claude.json")?JSON.parse(f.readFileSync(H+"/.claude.json","utf8")):{};c.hasCompletedOnboarding=true;f.writeFileSync(H+"/.claude.json",JSON.stringify(c));f.mkdirSync(H+"/.claude",{recursive:true});f.writeFileSync(H+"/.claude/settings.json",JSON.stringify({skipDangerousModePermissionPrompt:true}))'
+docker/run.sh /Users/Shared/factory/jobs/setup bun -e 'const f=require("fs"),H=process.env.HOME;const c=f.existsSync(H+"/.claude.json")?JSON.parse(f.readFileSync(H+"/.claude.json","utf8")):{};c.hasCompletedOnboarding=true;f.writeFileSync(H+"/.claude.json",JSON.stringify(c));f.mkdirSync(H+"/.claude",{recursive:true});f.writeFileSync(H+"/.claude/settings.json",JSON.stringify({skipDangerousModePermissionPrompt:true}))'
 ```
 
 **Claude** (uses your subscription, not the API): as yourself, run `claude setup-token`, sign in, and copy the `sk-ant-oat…` token. Save it at a hidden prompt (fish shell):
 
 ```fish
-read -s -P "token: " t; echo $t | docker/run.sh /Users/Shared/factory/jobs sh -c 'read t; umask 077; echo "export CLAUDE_CODE_OAUTH_TOKEN=$t" > ~/.factory-env'; set -e t
+read -s -P "token: " t; echo $t | docker/run.sh /Users/Shared/factory/jobs/setup sh -c 'read t; umask 077; echo "export CLAUDE_CODE_OAUTH_TOKEN=$t" > ~/.factory-env'; set -e t
 ```
 
 The container loads `~/.factory-env` before every command. Put only `export` lines in it.
 
-**agy:** run `docker/run.sh /Users/Shared/factory/jobs agy` in a terminal, choose **Google OAuth**, open the link in Chrome, and paste the code into the terminal yourself. Its login is saved in `~/.gemini/antigravity-cli/`.
+**agy:** run `docker/run.sh /Users/Shared/factory/jobs/setup agy` in a terminal, choose **Google OAuth**, open the link in Chrome, and paste the code into the terminal yourself. Its login is saved in `~/.gemini/antigravity-cli/`.
 
 **Check every agent answers with nobody at the keyboard:**
 
