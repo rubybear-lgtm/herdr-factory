@@ -71,11 +71,11 @@ export class Factory {
     if (stage === "needs_human" || stage === "merged_outside") this.d.notify(`${job.issue.id}: ${stage.replace("_", " ")}`, job.reason ?? note);
   }
 
-  private human(job: Job, reason: string) { this.move(job, "needs_human", reason, { reason }); }
+  private human(job: Job, reason: string, feedback?: string) { this.move(job, "needs_human", reason, feedback === undefined ? { reason } : { reason, feedback }); }
 
   private fail(job: Job, reason: string) {
     const first = job.firstAttempt;
-    if (job.attempt - first + 1 >= MAX_ATTEMPTS) return this.human(job, `failed ${MAX_ATTEMPTS} tries. Last: ${reason}`);
+    if (job.attempt - first + 1 >= MAX_ATTEMPTS) return this.human(job, `failed ${MAX_ATTEMPTS} tries. Last: ${reason}`, reason);
     this.move(job, job.manager ? "reviewing" : "building", reason, { attempt: job.attempt + 1, verifyRound: 0, feedback: reason });
   }
 
