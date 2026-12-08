@@ -1,0 +1,7 @@
+base = "main"
+setup = ["bun install --frozen-lockfile"]
+checks = ["bun run types", "bun test"]
+ci = "none"
+verify = "verify/guide.md"
+driver = "cli"
+stage_minutes = 30

@@ -89,7 +89,7 @@ Only agents listed in `READY` in `src/agents.ts` can be chosen. Today that's `cl
 
 ### 5. Allow the repo
 
-Unattended agents may only work in repos listed in `UNATTENDED` in `src/agents.ts`. Today that's only `rubybear-lgtm/factory-sandbox`. Adding a repo needs the owner's OK.
+Unattended agents may only work in repos listed in `UNATTENDED` in `src/agents.ts`. Today that's `rubybear-lgtm/factory-sandbox` and the factory itself, `rubybear-lgtm/herdr-factory` (approved 2026-12-07, with auto-merge). Adding a repo needs the owner's OK.
 
 The repo needs a `factory.toml` on its base branch:
 
