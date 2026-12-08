@@ -2,13 +2,14 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AGENT_ROOT, agentJail, dockerJail } from "../src/jail.ts";
+import { AGENT_ROOT, dockerJail } from "../src/jail.ts";
 import { plantedBuilderCommand } from "../live/planted-command.ts";
 
 const cwd = `${AGENT_ROOT}/sbx-3/build`, claim = `${AGENT_ROOT}/sbx-3/out/claim.json`;
 
-for (const [name, jail] of [["docker", dockerJail], ["user", agentJail]] as const) {
-  test(`the ${name} builder command carries its source inline and names no file outside the jobs folder`, () => {
+{
+  const jail = dockerJail;
+  test(`the docker builder command carries its source inline and names no file outside the jobs folder`, () => {
     const argv = plantedBuilderCommand(jail, cwd, claim);
     const prefix = jail.wrap(cwd, []);
     expect(argv.slice(0, prefix.length)).toEqual(prefix);
@@ -32,10 +33,10 @@ test("the builder source runs from bun -e and writes the claim where told", () =
   expect(readFileSync(out, "utf8")).toBe("ok");
 });
 
-test("planted.ts picks its jail with chooseJail and builds the builder command with the jail's wrap", () => {
+test("planted.ts uses the Docker jail and builds the builder command with the jail's wrap", () => {
   const src = readFileSync(`${import.meta.dir}/../live/planted.ts`, "utf8");
-  expect(src).toContain("chooseJail()");
-  expect(src).not.toContain("agentJail");
+  expect(src).toContain("const jail = dockerJail");
+  expect(src).not.toMatch(/agentJail|chooseJail/);
   expect(src).toMatch(/plantedBuilderCommand\(jail,/);
   expect(src).toMatch(/command\(task, jail\)/);
   expect(src).toMatch(/jail,\s*agents/);
